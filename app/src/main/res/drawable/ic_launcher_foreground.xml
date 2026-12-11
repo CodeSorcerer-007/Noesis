@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer diagnostic lens ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24a30,30 0 1,1 0,60a30,30 0 1,1 0,-60"
+        android:strokeWidth="4"
+        android:strokeColor="#2DD4BF" />
+    <!-- Precision reticle ticks -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,18v8M54,82v8M18,54h8M82,54h8"
+        android:strokeWidth="3"
+        android:strokeColor="#94A3B8"
+        android:strokeLineCap="round" />
+    <!-- Inner aperture ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,36a18,18 0 1,1 0,36a18,18 0 1,1 0,-36"
+        android:strokeWidth="2.5"
+        android:strokeColor="#E2E8F0" />
+    <!-- Core lens pupil -->
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M54,47a7,7 0 1,1 0,14a7,7 0 1,1 0,-14" />
+</vector>
