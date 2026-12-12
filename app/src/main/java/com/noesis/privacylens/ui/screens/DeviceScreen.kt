@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
@@ -248,6 +249,7 @@ private fun RadiosAndStorageTab(
     profile: DeviceProfile,
     onOpenSettings: (SettingsDestination) -> Unit
 ) {
+    val context = LocalContext.current
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -280,7 +282,7 @@ private fun RadiosAndStorageTab(
         }
 
         item {
-            OutlinedButton(onClick = { onOpenSettings(SettingsDestination.AppDetails("com.noesis.privacylens")) }) {
+            OutlinedButton(onClick = { onOpenSettings(SettingsDestination.AppDetails(context.packageName)) }) {
                 Text("Open Android App Storage / Info")
             }
         }

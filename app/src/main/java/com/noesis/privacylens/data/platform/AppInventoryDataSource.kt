@@ -421,7 +421,11 @@ class AppInventoryDataSource @Inject constructor(
                 },
                 isDeclaredOrCapable = true,
                 verifiedByPublicApi = isSelf && selfAllowed != null,
-                sourceNote = "Declared permission; per-app toggle is in Settings",
+                sourceNote = if (isSelf && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    "NotificationManager.canUseFullScreenIntent"
+                } else {
+                    "Declared permission; per-app toggle is in Settings"
+                },
                 settingsDestination = SettingsDestination.FullScreenIntentSettings(packageName)
             )
         }

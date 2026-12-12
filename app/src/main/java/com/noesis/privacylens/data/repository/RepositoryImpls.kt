@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.noesis.privacylens.data.export.ReportExporter
 import com.noesis.privacylens.data.local.AppAuditNoteEntity
 import com.noesis.privacylens.data.local.AppSnapshotStateEntity
@@ -65,13 +66,15 @@ class AppInventoryRepositoryImpl @Inject constructor(
             addDataScheme("package")
         }
         runCatching {
-            context.registerReceiver(
+            ContextCompat.registerReceiver(
+                context,
                 object : BroadcastReceiver() {
                     override fun onReceive(ctx: Context?, intent: Intent?) {
                         invalidateCache()
                     }
                 },
-                filter
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
             )
         }
     }

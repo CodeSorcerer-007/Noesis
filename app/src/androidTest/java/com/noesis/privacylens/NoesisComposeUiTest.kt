@@ -1,9 +1,15 @@
 package com.noesis.privacylens
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.noesis.privacylens.domain.logic.PermissionMatrixBuilder
 import com.noesis.privacylens.domain.logic.PrivacyReviewEngine
@@ -21,10 +27,14 @@ import com.noesis.privacylens.domain.model.SettingsDestination
 import com.noesis.privacylens.domain.model.UserPreferences
 import com.noesis.privacylens.ui.PrivacyLensUiState
 import com.noesis.privacylens.ui.screens.ActivityScreen
+import com.noesis.privacylens.ui.screens.AppDetailScreen
 import com.noesis.privacylens.ui.screens.AppsScreen
+import com.noesis.privacylens.ui.screens.DeviceScreen
 import com.noesis.privacylens.ui.screens.OverviewScreen
 import com.noesis.privacylens.ui.screens.PermissionsExplorerScreen
+import com.noesis.privacylens.ui.screens.SettingsScreen
 import com.noesis.privacylens.ui.theme.NoesisTheme
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -111,6 +121,85 @@ class NoesisComposeUiTest {
 
         composeRule.onNodeWithText("Optional Usage Access required").assertIsDisplayed()
         composeRule.onNodeWithText("Open Usage Access Settings").assertIsDisplayed()
+    }
+
+    @Test
+    fun deviceScreenShowsNotExposedInsteadOfFakeZeroFrequencies() {
+        val state = fixtureUiState()
+        composeRule.setContent {
+            NoesisTheme {
+                DeviceScreen(
+                    state = state,
+                    onOpenSettings = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Core 0 frequency").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Not exposed by Android").onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun appDetailAndSettingsExportPreviewRenderAllCoreControls() {
+        val state = fixtureUiState()
+        val app = state.visibleApps.first()
+        composeRule.setContent {
+            NoesisTheme {
+                AppDetailScreen(
+                    app = app,
+                    usageAccessGranted = false,
+                    noteFlow = flowOf(null),
+                    onBack = {},
+                    onOpenSettings = {},
+                    onSaveNote = { _, _ -> }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Identity").assertIsDisplayed()
+        composeRule.onNodeWithText("Permissions").assertIsDisplayed()
+        composeRule.onNodeWithText("Special Access").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Review").performScrollTo().performClick()
+        composeRule.onNodeWithTag("review_list").performScrollToNode(hasText("Local audit note (Keystore-encrypted)"))
+        composeRule.onNodeWithText("Local audit note (Keystore-encrypted)").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreenOpensRedactedExportPreviewDialog() {
+        val state = fixtureUiState()
+        composeRule.setContent {
+            NoesisTheme {
+                SettingsScreen(
+                    state = state,
+                    onRefresh = {},
+                    onSetTheme = {},
+                    onSetSnapshotsEnabled = {},
+                    onCaptureSnapshotNow = {},
+                    onSetRetention = {},
+                    onOpenSettings = {},
+                    onBuildExportPreview = {
+                        com.noesis.privacylens.domain.logic.ReportFormatter.buildReport(
+                            generatedAtMillis = state.lastRefreshedMillis ?: 0L,
+                            visibilityScopeLabel = state.visibilityScopeLabel,
+                            deviceProfile = state.deviceProfile,
+                            controls = state.deviceControls,
+                            reviewItems = state.reviewItems,
+                            apps = state.visibleApps,
+                            options = it
+                        )
+                    },
+                    onSaveExportUri = { _, _, _ -> },
+                    onShareExport = { _, _ -> },
+                    onDeleteAllData = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText("Export my report"))
+        composeRule.onNodeWithText("Export my report").performClick()
+        composeRule.onNodeWithText("Preview & Export Report").assertIsDisplayed()
+        composeRule.onNodeWithText("Redact package IDs").assertIsDisplayed()
+        composeRule.onNodeWithText("Redact device model & build ID").assertIsDisplayed()
     }
 
     private fun fixtureUiState(usageAccessGranted: Boolean = false): PrivacyLensUiState {

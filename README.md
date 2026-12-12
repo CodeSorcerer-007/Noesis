@@ -45,23 +45,62 @@ Noesis defines two product flavors on the `visibility` dimension (`app/build.gra
 
 ```bash
 # Linux / macOS
-./gradlew :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullRelease
+./gradlew :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullDebugAndroidTest :app:assembleScopedDebugAndroidTest :app:assembleFullRelease
 
 # Windows PowerShell
-.\gradlew.bat :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullRelease
+.\gradlew.bat :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullDebugAndroidTest :app:assembleScopedDebugAndroidTest :app:assembleFullRelease
 ```
 
-Outputs are generated under `app/build/outputs/apk/` (e.g. `full/debug/app-full-debug.apk`, `scoped/debug/app-scoped-debug.apk`, `full/release/app-full-release-unsigned.apk`).
+Outputs are generated under `app/build/outputs/apk/`:
+- `app/build/outputs/apk/full/debug/app-full-debug.apk`
+- `app/build/outputs/apk/scoped/debug/app-scoped-debug.apk`
+- `app/build/outputs/apk/full/release/app-full-release-unsigned.apk`
+- `app/build/outputs/apk/androidTest/full/debug/app-full-debug-androidTest.apk`
+- `app/build/outputs/apk/androidTest/scoped/debug/app-scoped-debug-androidTest.apk`
 
 ### 2. Install and run instrumentation tests on an ADB device
 
 ```bash
 adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
-adb install -r app/build/outputs/apk/full/androidTest/debug/app-full-debug-androidTest.apk
+adb install -r app/build/outputs/apk/androidTest/full/debug/app-full-debug-androidTest.apk
 adb shell am instrument -w com.noesis.privacylens.full.test/androidx.test.runner.AndroidJUnitRunner
+
+adb install -r app/build/outputs/apk/scoped/debug/app-scoped-debug.apk
+adb install -r app/build/outputs/apk/androidTest/scoped/debug/app-scoped-debug-androidTest.apk
+adb shell am instrument -w com.noesis.privacylens.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-> Tested on a physical **Google Pixel 3a XL (Android 12, API 32)** in both Light and Dark themes (`9/9` instrumentation & Compose UI tests passing; `0` Lint errors).
+> Verified on a physical **Google Pixel 3a XL (Android 12, API 32)**: `7/7` JVM unit tests per variant, `14/14` instrumentation & Compose UI tests passing on both `fullDebug` and `scopedDebug`, and `0` Lint issues. Note: local Android 36 emulator (`ArcheionPixel`) encountered a host QEMU2 WHPX CPU-thread hang on boot, so runtime verification ran on physical hardware.
+
+## Supported Android Versions
+
+- **Minimum SDK:** Android 8.0 (`API 26`)
+- **Compile / Target SDK:** Android 16 (`API 36`)
+- **Version-Specific Handling:**
+  - `API 28+`: Uses `PackageInfo.longVersionCode`, `LocationManager.isLocationEnabled`, and modern runtime protections.
+  - `API 30+`: Enforces Android package visibility (`<queries>` vs `full` variant `QUERY_ALL_PACKAGES`), `InstallSourceInfo`, `WindowMetrics`, and `MANAGE_EXTERNAL_STORAGE` self-checks.
+  - `API 31+`: Reads `Build.SOC_MANUFACTURER`/`SOC_MODEL`, checks `SensorPrivacyManager.supportsSensorToggle` (displaying state as private), and supports exact-alarm self checks.
+  - `API 33+`: Maps `POST_NOTIFICATIONS` accurately (`UNSUPPORTED` notice on `API < 33`) and uses typed `PackageManager.PackageInfoFlags`.
+  - `API 34+`: Uses `ContextCompat.registerReceiver(..., RECEIVER_EXPORTED)` for live package updates and reports `READ_MEDIA_VISUAL_USER_SELECTED` & `USE_FULL_SCREEN_INTENT` scopes.
+
+## Permission & Special Access Rationale
+
+| Declaration | Variant | Why Requested | Reversible / Optional |
+|---|---|---|---|
+| `INTERNET` | None (Omitted) | Guarantees zero outbound network connections at OS sandbox level | N/A |
+| `ACCESS_NETWORK_STATE` | All | Inspects active network transport (`Wi-Fi`, `Cellular`, `VPN`), metered, and validated flags | Standard install-time state |
+| `ACCESS_WIFI_STATE` | All | Reads Wi-Fi enabled state for Device & Controls cards | Standard install-time state |
+| `BLUETOOTH` (`maxSdkVersion="30"`) | All | Reads Bluetooth power state on Android 8–10 (`API 26–30`) | Automatically capped at API 30 |
+| `PACKAGE_USAGE_STATS` | All (Optional) | Enables `UsageStatsManager` screen-time stats & `NetworkStatsManager` per-UID byte totals | Optional; grant or revoke anytime in Usage Access Settings |
+| `QUERY_ALL_PACKAGES` | `full` only | Audits all installed packages offline; omitted from `scoped` Play-compliant flavor | Use `scoped` APK for Play-scoped visibility |
+
+## Troubleshooting
+
+- **"Apps visible to Privacy Lens" shows fewer apps than expected:** You are running the `scoped` flavor, which only sees apps matched by `<queries>` (launchers, browsers, Accessibility/Notification services, dialers, SMS, camera). Build and install `full` (`app-full-debug.apk`) for full-device inspection.
+- **Activity & Network screens ask for Usage Access:** Android restricts `UsageStatsManager` and `NetworkStatsManager` behind user-granted **Usage Access**. Tap **Open Usage Access Settings** and toggle Noesis on; returning automatically refreshes the app.
+- **CPU core frequencies or Hotspot show "Not exposed by Android":** SELinux on Android 8+ commonly blocks `/sys/.../cpufreq`, and Android provides no public API to read Wi-Fi hotspot state for third-party apps. This is expected honest behavior—Noesis never fabricates missing telemetry.
+- **System Privacy Dashboard vs. Local Snapshots:** Third-party apps cannot read Android's full Privacy Dashboard timeline. Use the button in **Activity → Snapshots** to open Android's native Privacy Dashboard, or capture opt-in **Privacy Lens snapshots** to diff permission changes locally.
+- **Gradle `connectedAndroidTest` UTP reports 0 tests on Windows:** Install the debug and `androidTest` APKs directly with `adb install -r` and run `adb shell am instrument -w ...` as shown above.
 
 ## Project Structure
 

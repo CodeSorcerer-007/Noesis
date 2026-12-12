@@ -222,6 +222,74 @@ class DomainLogicUnitTest {
         assertTrue(json.contains("App #1"))
     }
 
+    @Test
+    fun `review engine emits verified special access rules with full provenance`() {
+        val now = 1_700_000_000_000L
+        val app = sampleApp(
+            packageName = "com.example.helper",
+            appName = "Helper Service",
+            isSystemApp = false,
+            permissions = emptyList(),
+            specialAccesses = listOf(
+                SpecialAccessStatus(
+                    type = SpecialAccessType.ACCESSIBILITY_SERVICE,
+                    label = "Accessibility service",
+                    description = "Reads screen UI",
+                    checkStatus = CheckStatus.ALLOWED,
+                    isDeclaredOrCapable = true,
+                    verifiedByPublicApi = true,
+                    sourceNote = "AccessibilityManager.getEnabledAccessibilityServiceList",
+                    settingsDestination = SettingsDestination.AccessibilitySettings
+                ),
+                SpecialAccessStatus(
+                    type = SpecialAccessType.BATTERY_OPTIMIZATION_EXEMPT,
+                    label = "Battery optimization exemption",
+                    description = "Exempt from Doze",
+                    checkStatus = CheckStatus.ALLOWED,
+                    isDeclaredOrCapable = true,
+                    verifiedByPublicApi = true,
+                    sourceNote = "PowerManager.isIgnoringBatteryOptimizations",
+                    settingsDestination = SettingsDestination.BatteryOptimizationSettings
+                )
+            ),
+            hasBgLocation = false
+        )
+
+        val findings = PrivacyReviewEngine.evaluate(
+            apps = listOf(app),
+            controls = emptyList(),
+            usageAccessGranted = true,
+            observedAtMillis = now
+        )
+
+        val acc = findings.firstOrNull { it.ruleId == "SPECIAL_ACCESSIBILITY_SERVICE" }
+        assertTrue(acc != null && acc.category == ReviewCategory.NEEDS_REVIEW && acc.ruleVersion.isNotBlank())
+        assertEquals("com.example.helper", acc?.packageName)
+        assertTrue(findings.any { it.ruleId == "SPECIAL_BATTERY_OPTIMIZATION_EXEMPT" && it.category == ReviewCategory.NEEDS_REVIEW })
+    }
+
+    @Test
+    fun `permission catalog covers core sensitive categories cleanly`() {
+        val cases = mapOf(
+            "android.permission.CAMERA" to PermissionCategory.CAMERA,
+            "android.permission.RECORD_AUDIO" to PermissionCategory.MICROPHONE,
+            "android.permission.READ_CONTACTS" to PermissionCategory.CONTACTS,
+            "android.permission.READ_CALENDAR" to PermissionCategory.CALENDAR,
+            "android.permission.READ_CALL_LOG" to PermissionCategory.PHONE,
+            "android.permission.READ_SMS" to PermissionCategory.SMS,
+            "android.permission.BLUETOOTH_CONNECT" to PermissionCategory.NEARBY_DEVICES,
+            "android.permission.POST_NOTIFICATIONS" to PermissionCategory.NOTIFICATIONS,
+            "android.permission.health.READ_HEART_RATE" to PermissionCategory.HEALTH,
+            "android.permission.READ_MEDIA_IMAGES" to PermissionCategory.PHOTOS_AND_VIDEOS,
+            "android.permission.MANAGE_EXTERNAL_STORAGE" to PermissionCategory.FILES
+        )
+        cases.forEach { (perm, expected) ->
+            val info = PermissionCatalog.describe(perm)
+            assertEquals("Mismatch for $perm", expected, info.category)
+            assertTrue(info.plainExplanation.isNotBlank())
+        }
+    }
+
     private fun sampleApp(
         packageName: String,
         appName: String,

@@ -4,13 +4,23 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.noesis.privacylens.data.export.ExportFormat
+import com.noesis.privacylens.data.export.ReportExporter
+import com.noesis.privacylens.data.local.AuditDatabase
 import com.noesis.privacylens.data.local.CryptoManager
+import com.noesis.privacylens.data.local.PreferencesStore
 import com.noesis.privacylens.data.platform.AppInventoryDataSource
 import com.noesis.privacylens.data.platform.DeviceInfoDataSource
 import com.noesis.privacylens.data.platform.SettingsNavigator
+import com.noesis.privacylens.data.repository.LocalAuditRepositoryImpl
+import com.noesis.privacylens.domain.logic.ExportRedactionOptions
+import com.noesis.privacylens.domain.logic.ReportFormatter
 import com.noesis.privacylens.domain.model.CheckStatus
 import com.noesis.privacylens.domain.model.SettingsDestination
+import androidx.room.Room
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -83,5 +93,62 @@ class PlatformInstrumentationTest {
         assertTrue(SettingsNavigator.fallbackDescription(SettingsDestination.UsageAccessSettings).isNotBlank())
         assertTrue(SettingsNavigator.fallbackDescription(SettingsDestination.PrivacyDashboard).isNotBlank())
         assertTrue(SettingsNavigator.fallbackDescription(SettingsDestination.PermissionManager).isNotBlank())
+    }
+
+    @Test
+    fun reportExporterGeneratesValidJsonTextAndPdfFilesAndClearsCache() = runBlocking {
+        val exporter = ReportExporter(context)
+        val ds = DeviceInfoDataSource(context)
+        val report = ReportFormatter.buildReport(
+            generatedAtMillis = System.currentTimeMillis(),
+            visibilityScopeLabel = "Test scope",
+            deviceProfile = ds.loadDeviceProfile(),
+            controls = ds.loadDeviceControls(),
+            reviewItems = emptyList(),
+            apps = emptyList(),
+            options = ExportRedactionOptions(redactDeviceIdentifiers = true)
+        )
+
+        val jsonUri = exporter.writeTempExportForShare(report, ExportFormat.JSON)
+        val textUri = exporter.writeTempExportForShare(report, ExportFormat.TEXT)
+        val pdfUri = exporter.writeTempExportForShare(report, ExportFormat.PDF)
+
+        assertTrue(jsonUri.toString().contains(context.packageName))
+        assertTrue(textUri.toString().contains("noesis-privacy-report.txt"))
+
+        val pdfFile = File(context.cacheDir, "exports/noesis-privacy-report.pdf")
+        assertTrue("PDF export must exist", pdfFile.exists() && pdfFile.length() > 100L)
+        val header = pdfFile.inputStream().use { stream ->
+            ByteArray(5).also { stream.read(it) }.decodeToString()
+        }
+        assertEquals("%PDF-", header)
+
+        exporter.clearCachedExports()
+        assertFalse(pdfFile.exists())
+    }
+
+    @Test
+    fun localAuditRepositoryEncryptsNotesCapturesSnapshotsAndDeletesAllData() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AuditDatabase::class.java).build()
+        try {
+            val prefsStore = PreferencesStore(context)
+            val crypto = CryptoManager()
+            val exporter = ReportExporter(context)
+            val repo = LocalAuditRepositoryImpl(db.auditDao(), prefsStore, crypto, exporter)
+
+            repo.saveAuditNote("com.example.note", "Verified microphone usage")
+            val decryptedNote = repo.observeNoteForApp("com.example.note").first()
+            assertEquals("Verified microphone usage", decryptedNote?.note)
+
+            val apps = AppInventoryDataSource(context).loadVisibleApps().take(3)
+            repo.captureSnapshot(apps, "Test scope")
+            assertEquals(1, repo.snapshotsFlow.first().size)
+
+            repo.deleteAllLocalData()
+            assertEquals(0, repo.snapshotsFlow.first().size)
+            assertEquals(null, repo.observeNoteForApp("com.example.note").first())
+        } finally {
+            db.close()
+        }
     }
 }

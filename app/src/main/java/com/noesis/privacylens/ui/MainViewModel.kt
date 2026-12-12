@@ -224,6 +224,14 @@ class MainViewModel @Inject constructor(
 
     fun captureSnapshotNow() {
         viewModelScope.launch {
+            if (uiState.value.preferences.retentionPolicy == RetentionPolicy.OFF) {
+                _events.emit(
+                    UiEvent.ShowMessage(
+                        "Local history retention is Off. Choose 7 days, 30 days, 90 days, or Until deleted in Settings first."
+                    )
+                )
+                return@launch
+            }
             val apps = _coreState.value.visibleApps
             localAuditRepository.captureSnapshot(apps, _coreState.value.visibilityScopeLabel)
             val prevGrants = localAuditRepository.getPreviousSnapshotPermissionGrants()
@@ -255,7 +263,8 @@ class MainViewModel @Inject constructor(
     fun saveAuditNote(packageName: String, note: String) {
         viewModelScope.launch {
             localAuditRepository.saveAuditNote(packageName, note)
-            _events.emit(UiEvent.ShowMessage("Saved encrypted local note."))
+            val msg = if (note.isBlank()) "Cleared encrypted local note." else "Saved encrypted local note."
+            _events.emit(UiEvent.ShowMessage(msg))
         }
     }
 

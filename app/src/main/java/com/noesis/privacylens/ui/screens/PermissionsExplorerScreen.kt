@@ -182,6 +182,11 @@ fun PermissionsExplorerScreen(
                     onClick = { grantFilter = PermissionGrantState.DENIED },
                     label = { Text("Has Denied") }
                 )
+                FilterChip(
+                    selected = grantFilter == PermissionGrantState.UNKNOWN,
+                    onClick = { grantFilter = PermissionGrantState.UNKNOWN },
+                    label = { Text("Has Unknown") }
+                )
             }
         }
 
@@ -203,6 +208,7 @@ fun PermissionsExplorerScreen(
                 items(filtered, key = { it.permissionName }) { row ->
                     PermissionMatrixCard(
                         row = row,
+                        totalVisibleApps = state.visibleApps.size,
                         expanded = expandedPerm == row.permissionName,
                         onToggle = {
                             expandedPerm = if (expandedPerm == row.permissionName) null else row.permissionName
@@ -220,11 +226,13 @@ fun PermissionsExplorerScreen(
 @Composable
 private fun PermissionMatrixCard(
     row: PermissionMatrixRow,
+    totalVisibleApps: Int,
     expanded: Boolean,
     onToggle: () -> Unit,
     onOpenAppDetail: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val notRequestedCount = (totalVisibleApps - row.requestedCount).coerceAtLeast(0)
     LensCard(onClick = onToggle) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -266,6 +274,9 @@ private fun PermissionMatrixCard(
             }
             if (row.unknownCount > 0) {
                 StatusPill(label = "${row.unknownCount} unknown", tone = BadgeTone.NEUTRAL)
+            }
+            if (totalVisibleApps > 0) {
+                StatusPill(label = "$notRequestedCount not requested", tone = BadgeTone.NEUTRAL, showIcon = false)
             }
             if (row.changedSincePreviousSnapshot) {
                 StatusPill(label = "Changed since last snapshot", tone = BadgeTone.ACCENT)
