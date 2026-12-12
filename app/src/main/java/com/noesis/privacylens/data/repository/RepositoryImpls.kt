@@ -15,6 +15,7 @@ import com.noesis.privacylens.data.local.PreferencesStore
 import com.noesis.privacylens.data.platform.AppInventoryDataSource
 import com.noesis.privacylens.data.platform.DeviceInfoDataSource
 import com.noesis.privacylens.data.platform.UsageAndNetworkDataSource
+import com.noesis.privacylens.ui.components.AppIconCache
 import com.noesis.privacylens.domain.model.ActivityReport
 import com.noesis.privacylens.domain.model.ActivityWindow
 import com.noesis.privacylens.domain.model.AppAuditNote
@@ -101,6 +102,7 @@ class AppInventoryRepositoryImpl @Inject constructor(
 
     override fun invalidateCache() {
         cachedApps = null
+        AppIconCache.clear()
     }
 }
 

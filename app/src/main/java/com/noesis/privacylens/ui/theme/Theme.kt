@@ -23,6 +23,8 @@ import com.noesis.privacylens.domain.model.ThemePreference
 data class SemanticColors(
     val verified: Color,
     val verifiedContainer: Color,
+    val accent: Color,
+    val accentContainer: Color,
     val attention: Color,
     val attentionContainer: Color,
     val critical: Color,
@@ -34,6 +36,8 @@ data class SemanticColors(
 private val DarkSemantic = SemanticColors(
     verified = Color(0xFF34D399),
     verifiedContainer = Color(0xFF0D2E26),
+    accent = Color(0xFF60A5FA),
+    accentContainer = Color(0xFF172554),
     attention = Color(0xFFFBBF24),
     attentionContainer = Color(0xFF33260B),
     critical = Color(0xFFF87171),
@@ -43,8 +47,10 @@ private val DarkSemantic = SemanticColors(
 )
 
 private val LightSemantic = SemanticColors(
-    verified = Color(0xFF0F766E),
-    verifiedContainer = Color(0xFFCCFBF1),
+    verified = Color(0xFF15803D),
+    verifiedContainer = Color(0xFFDCFCE7),
+    accent = Color(0xFF1D4ED8),
+    accentContainer = Color(0xFFDBEAFE),
     attention = Color(0xFFB45309),
     attentionContainer = Color(0xFFFEF3C7),
     critical = Color(0xFFB91C1C),

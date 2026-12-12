@@ -1,0 +1,2 @@
+d7490e894cb84ca2220120da4d444ae17e19d2eb175eed17b8be05e4bc36344b  noesis-privacy-lens-v1.0.0-full-release.apk
+a52e42e03764787f85d4a65131904da8668f6dcaf13c74ab9198241704cb547b  noesis-privacy-lens-v1.0.0-scoped-release.apk

@@ -24,20 +24,24 @@ import javax.inject.Singleton
 
 @Singleton
 class UsageAndNetworkDataSource @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
-    fun hasUsageAccess(): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        return runCatching {
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            } else {
+    companion object {
+        fun checkSelfUsageAccess(context: Context): Boolean {
+            val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+            return runCatching {
                 @Suppress("DEPRECATION")
-                appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            }
-            mode == AppOpsManager.MODE_ALLOWED
-        }.getOrDefault(false)
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+                } else {
+                    appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+                }
+                mode == AppOpsManager.MODE_ALLOWED
+            }.getOrDefault(false)
+        }
     }
+
+    fun hasUsageAccess(): Boolean = checkSelfUsageAccess(context)
 
     suspend fun loadActivityReport(
         window: ActivityWindow,
@@ -68,7 +72,7 @@ class UsageAndNetworkDataSource @Inject constructor(
 
         val (usageStats, usageError) = queryUsageStats(window, start, now, nameByPkg)
         val recentEvents = queryRecentEvents(start, now, nameByPkg)
-        val (networkStats, netNote) = queryNetworkStats(start, now, pkgsByUid)
+        val netResult = queryNetworkStats(start, now, pkgsByUid)
 
         ActivityReport(
             usageAccessGranted = true,
@@ -79,9 +83,11 @@ class UsageAndNetworkDataSource @Inject constructor(
             observedAtMillis = now,
             usageStats = usageStats,
             recentEvents = recentEvents,
-            networkStats = networkStats,
-            networkAvailabilityNote = netNote,
-            usageError = usageError
+            networkStats = netResult.rows,
+            networkAvailabilityNote = netResult.note,
+            usageError = usageError,
+            wifiStatsAvailable = netResult.wifiAvailable,
+            mobileStatsAvailable = netResult.mobileAvailable
         )
     }
 
@@ -157,19 +163,33 @@ class UsageAndNetworkDataSource @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
+    private data class NetworkQueryResult(
+        val rows: List<AppNetworkStat>,
+        val note: String,
+        val wifiAvailable: Boolean,
+        val mobileAvailable: Boolean
+    )
+
     @Suppress("DEPRECATION")
     private fun queryNetworkStats(
         start: Long,
         end: Long,
         pkgsByUid: Map<Int, List<InstalledAppSummary>>
-    ): Pair<List<AppNetworkStat>, String> {
+    ): NetworkQueryResult {
         val nsm = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager
-            ?: return emptyList<AppNetworkStat>() to "NetworkStatsManager is unavailable on this device."
+            ?: return NetworkQueryResult(
+                rows = emptyList(),
+                note = "NetworkStatsManager is unavailable on this device.",
+                wifiAvailable = false,
+                mobileAvailable = false
+            )
 
         val pm = context.packageManager
         val wifiTotals = LinkedHashMap<Int, Pair<Long, Long>>()
         val mobileTotals = LinkedHashMap<Int, Pair<Long, Long>>()
         val notes = mutableListOf<String>()
+        var wifiAvailable = false
+        var mobileAvailable = false
 
         runCatching {
             val stats = nsm.querySummary(ConnectivityManager.TYPE_WIFI, null, start, end)
@@ -182,6 +202,7 @@ class UsageAndNetworkDataSource @Inject constructor(
                         ((prev?.second ?: 0L) + bucket.txBytes)
                 }
             }
+            wifiAvailable = true
         }.onFailure {
             notes += "Wi-Fi usage unavailable (${it.javaClass.simpleName})"
         }
@@ -197,6 +218,7 @@ class UsageAndNetworkDataSource @Inject constructor(
                         ((prev?.second ?: 0L) + bucket.txBytes)
                 }
             }
+            mobileAvailable = true
         }.onFailure {
             notes += "Mobile usage unavailable on this device/API without carrier ID"
         }
@@ -211,21 +233,27 @@ class UsageAndNetworkDataSource @Inject constructor(
             val visibleMatches = pkgsByUid[uid].orEmpty()
             val primaryApp = visibleMatches.firstOrNull()
             val fallbackName = when {
-                uid == android.os.Process.SYSTEM_UID -> "Android System (UID 1000)"
+                uid == Process.SYSTEM_UID -> "Android System (UID 1000)"
                 uid == 0 -> "Root / Kernel (UID 0)"
                 visibleMatches.size > 1 -> "${primaryApp?.appName} (+${visibleMatches.size - 1} shared UID)"
                 primaryApp != null -> primaryApp.appName
                 else -> runCatching { pm.getNameForUid(uid) }.getOrNull() ?: "UID $uid"
             }
 
+            // Distinguish a successful query returning 0 bytes from an unavailable transport query (null).
+            val wifiRx = if (wifiAvailable) (wifi?.first ?: 0L) else null
+            val wifiTx = if (wifiAvailable) (wifi?.second ?: 0L) else null
+            val mobileRx = if (mobileAvailable) (mobile?.first ?: 0L) else null
+            val mobileTx = if (mobileAvailable) (mobile?.second ?: 0L) else null
+
             AppNetworkStat(
                 uid = uid,
                 packageName = primaryApp?.packageName,
                 appName = fallbackName,
-                wifiRxBytes = wifi?.first,
-                wifiTxBytes = wifi?.second,
-                mobileRxBytes = mobile?.first,
-                mobileTxBytes = mobile?.second
+                wifiRxBytes = wifiRx,
+                wifiTxBytes = wifiTx,
+                mobileRxBytes = mobileRx,
+                mobileTxBytes = mobileTx
             )
         }.sortedByDescending { it.totalKnownBytes }
 
@@ -234,6 +262,11 @@ class UsageAndNetworkDataSource @Inject constructor(
         } else {
             "${notes.joinToString("; ")}. Byte counts do not reveal domains, URLs, or packet contents."
         }
-        return rows to note
+        return NetworkQueryResult(
+            rows = rows,
+            note = note,
+            wifiAvailable = wifiAvailable,
+            mobileAvailable = mobileAvailable
+        )
     }
 }

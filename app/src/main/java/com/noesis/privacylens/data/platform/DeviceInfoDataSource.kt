@@ -42,7 +42,7 @@ import javax.inject.Singleton
 
 @Singleton
 class DeviceInfoDataSource @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
 
     suspend fun loadDeviceProfile(): DeviceProfile = withContext(Dispatchers.IO) {
@@ -344,7 +344,7 @@ class DeviceInfoDataSource @Inject constructor(
             title = "Developer options / USB debugging",
             statusLabel = devSummary,
             stateKind = when {
-                adbEnabled == true || devEnabled == true -> ControlStateKind.ON
+                adbEnabled == true || devEnabled == true -> ControlStateKind.NEEDS_ACTION
                 devEnabled == false -> ControlStateKind.OFF
                 else -> ControlStateKind.UNAVAILABLE
             },

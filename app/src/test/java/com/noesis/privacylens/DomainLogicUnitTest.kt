@@ -1,10 +1,15 @@
 package com.noesis.privacylens
 
+import androidx.compose.ui.graphics.Color
+import com.noesis.privacylens.data.local.CryptoManager
+import com.noesis.privacylens.data.local.KeystoreAead
+import com.noesis.privacylens.domain.logic.ExportRedactionOptions
 import com.noesis.privacylens.domain.logic.PermissionCatalog
 import com.noesis.privacylens.domain.logic.PermissionMatrixBuilder
 import com.noesis.privacylens.domain.logic.PrivacyReviewEngine
 import com.noesis.privacylens.domain.logic.ReportFormatter
-import com.noesis.privacylens.domain.logic.ExportRedactionOptions
+import com.noesis.privacylens.ui.screens.formatDisambiguatedAppLabel
+import com.noesis.privacylens.ui.screens.formatDocInlineCode
 import com.noesis.privacylens.domain.model.AppPermissionInfo
 import com.noesis.privacylens.domain.model.CheckStatus
 import com.noesis.privacylens.domain.model.ControlStateKind
@@ -288,6 +293,82 @@ class DomainLogicUnitTest {
             assertEquals("Mismatch for $perm", expected, info.category)
             assertTrue(info.plainExplanation.isNotBlank())
         }
+    }
+
+    @Test
+    fun `permission catalog maps QUERY_ALL_PACKAGES and common system permissions cleanly`() {
+        val queryAll = PermissionCatalog.describe("android.permission.QUERY_ALL_PACKAGES")
+        assertEquals("Query all installed packages", queryAll.humanName)
+        assertTrue(queryAll.plainExplanation.contains("Android 11+"))
+    }
+
+    @Test
+    fun `review engine triggers dev options rule for NEEDS_ACTION state`() {
+        val now = 1_700_000_000_000L
+        val findings = PrivacyReviewEngine.evaluate(
+            apps = emptyList(),
+            controls = listOf(
+                DeviceControlItem(
+                    id = "dev_options",
+                    title = "Developer options / USB debugging",
+                    statusLabel = "USB debugging On",
+                    stateKind = ControlStateKind.NEEDS_ACTION,
+                    detail = "Developer Options: On · USB debugging: On.",
+                    sourceInfo = DataSourceInfo("Settings.Global", MetricFreshness.LIVE, now),
+                    settingsDestination = SettingsDestination.DeveloperSettings,
+                    fallbackPath = "Settings -> System -> Developer options"
+                )
+            ),
+            usageAccessGranted = true,
+            observedAtMillis = now
+        )
+        assertTrue(findings.any { it.ruleId == "DEVICE_DEV_ADB" && it.category == ReviewCategory.NEEDS_REVIEW })
+    }
+
+    @Test
+    fun `activity label disambiguates duplicate app names cleanly`() {
+        val dup = setOf("Noesis")
+        assertEquals(
+            "Noesis (full)",
+            formatDisambiguatedAppLabel("Noesis", "com.noesis.privacylens.full", dup)
+        )
+        assertEquals(
+            "Noesis (privacylens)",
+            formatDisambiguatedAppLabel("Noesis", "com.noesis.privacylens", dup)
+        )
+        assertEquals(
+            "Chrome",
+            formatDisambiguatedAppLabel("Chrome", "com.android.chrome", dup)
+        )
+    }
+
+    @Test
+    fun `doc inline code formatter removes backticks cleanly`() {
+        val formatted = formatDocInlineCode("Uses `UsageStatsManager` and `NetworkStatsManager`.", Color.Gray)
+        assertFalse(formatted.text.contains('`'))
+        assertEquals("Uses UsageStatsManager and NetworkStatsManager.", formatted.text)
+    }
+
+    @Test
+    fun `crypto manager fails closed instead of returning plaintext when keystore fails`() {
+        val brokenCrypto = CryptoManager(object : KeystoreAead {
+            override fun encrypt(plainBytes: ByteArray): Pair<ByteArray, ByteArray> {
+                error("Simulated Keystore outage")
+            }
+
+            override fun decrypt(iv: ByteArray, cipherBytes: ByteArray): ByteArray {
+                error("Simulated Keystore outage")
+            }
+        })
+
+        var threw = false
+        try {
+            brokenCrypto.encrypt("sensitive-note")
+        } catch (err: IllegalStateException) {
+            threw = true
+            assertFalse(err.message.orEmpty().contains("sensitive-note"))
+        }
+        assertTrue("CryptoManager.encrypt must fail closed", threw)
     }
 
     private fun sampleApp(

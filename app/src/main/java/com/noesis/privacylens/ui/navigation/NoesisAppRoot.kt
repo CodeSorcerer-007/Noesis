@@ -1,10 +1,19 @@
 package com.noesis.privacylens.ui.navigation
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Memory
@@ -30,13 +39,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -53,6 +65,7 @@ import com.noesis.privacylens.ui.MainViewModel
 import com.noesis.privacylens.ui.UiEvent
 import com.noesis.privacylens.ui.screens.ActivityScreen
 import com.noesis.privacylens.ui.screens.AppDetailScreen
+import com.noesis.privacylens.ui.screens.AppFilter
 import com.noesis.privacylens.ui.screens.AppsScreen
 import com.noesis.privacylens.ui.screens.DeviceScreen
 import com.noesis.privacylens.ui.screens.OverviewScreen
@@ -69,7 +82,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsDest
 @Serializable data class AppDetailDest(val packageName: String)
 
-private enum class TopDestination(
+internal enum class TopDestination(
     val label: String,
     val shortLabel: String,
     val icon: ImageVector,
@@ -83,7 +96,39 @@ private enum class TopDestination(
     SETTINGS("Settings", "Settings", Icons.Outlined.Settings, SettingsDest)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NoesisNavigationRail(
+    currentTop: TopDestination?,
+    onSelectDestination: (TopDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    NavigationRail(
+        modifier = modifier.testTag("navigation_rail"),
+        windowInsets = WindowInsets(0, 0, 0, 0)
+    ) {
+        // Vertically scrollable so all 6 destinations remain reachable in short landscape phone viewports.
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .testTag("navigation_rail_scroll")
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            TopDestination.entries.forEach { dest ->
+                NavigationRailItem(
+                    selected = dest == currentTop,
+                    onClick = { onSelectDestination(dest) },
+                    icon = { Icon(dest.icon, contentDescription = dest.label) },
+                    label = { Text(dest.shortLabel, maxLines = 1, softWrap = false) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NoesisAppRoot(
     viewModel: MainViewModel = hiltViewModel()
@@ -93,6 +138,7 @@ fun NoesisAppRoot(
     val navController = rememberNavController()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var pendingAppFilter by rememberSaveable { mutableStateOf<AppFilter?>(null) }
 
     var hasPausedOnce by remember { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner) {
@@ -197,18 +243,13 @@ fun NoesisAppRoot(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
             ) {
                 if (!isDetailRoute && useRail) {
-                    NavigationRail {
-                        TopDestination.entries.forEach { dest ->
-                            NavigationRailItem(
-                                selected = dest == currentTop,
-                                onClick = { navigateTop(dest) },
-                                icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                label = { Text(dest.shortLabel, maxLines = 1) }
-                            )
-                        }
-                    }
+                    NoesisNavigationRail(
+                        currentTop = currentTop,
+                        onSelectDestination = ::navigateTop
+                    )
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -223,13 +264,22 @@ fun NoesisAppRoot(
                                 onDismissOnboarding = viewModel::markOnboardingSeen,
                                 onOpenSettings = viewModel::openSettings,
                                 onOpenAppDetail = { pkg -> navController.navigate(AppDetailDest(pkg)) },
-                                onOpenAppsTab = { navigateTop(TopDestination.APPS) }
+                                onOpenAppsTab = {
+                                    pendingAppFilter = AppFilter.ALL
+                                    navigateTop(TopDestination.APPS)
+                                },
+                                onOpenAppsFilter = { filter ->
+                                    pendingAppFilter = filter
+                                    navigateTop(TopDestination.APPS)
+                                }
                             )
                         }
                         composable<AppsDest> {
                             AppsScreen(
                                 state = state,
-                                onOpenAppDetail = { pkg -> navController.navigate(AppDetailDest(pkg)) }
+                                onOpenAppDetail = { pkg -> navController.navigate(AppDetailDest(pkg)) },
+                                initialFilter = pendingAppFilter,
+                                onConsumeInitialFilter = { pendingAppFilter = null }
                             )
                         }
                         composable<PermissionsDest> {

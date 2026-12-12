@@ -11,16 +11,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -35,10 +38,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.noesis.privacylens.domain.model.ControlStateKind
@@ -52,7 +58,9 @@ import com.noesis.privacylens.ui.components.Formatters
 import com.noesis.privacylens.ui.components.LensCard
 import com.noesis.privacylens.ui.components.SectionHeader
 import com.noesis.privacylens.ui.components.StatusPill
+import com.noesis.privacylens.ui.theme.LocalSemanticColors
 import com.noesis.privacylens.ui.theme.TabularMetricStyle
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -62,23 +70,42 @@ fun OverviewScreen(
     onDismissOnboarding: () -> Unit,
     onOpenSettings: (SettingsDestination) -> Unit,
     onOpenAppDetail: (String) -> Unit,
-    onOpenAppsTab: () -> Unit
+    onOpenAppsTab: () -> Unit,
+    onOpenAppsFilter: (AppFilter) -> Unit = { onOpenAppsTab() }
 ) {
     var selectedReviewFilter by rememberSaveable { mutableStateOf<ReviewCategory?>(ReviewCategory.NEEDS_REVIEW) }
     var expandedControlId by rememberSaveable { mutableStateOf<String?>(null) }
     var expandedRuleKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     val visibleAppsCount = state.visibleApps.size
-    val sensitiveAppsCount = state.visibleApps.count { it.grantedSensitivePermissionCount > 0 }
-    val specialGrantsCount = state.visibleApps.sumOf { it.verifiedSpecialAccessCount }
-    val needsReviewCount = state.reviewItems.count { it.category == ReviewCategory.NEEDS_REVIEW }
-    val notCheckedCount = state.reviewItems.count { it.category == ReviewCategory.NOT_CHECKED }
-
-    val filteredReview = state.reviewItems.filter { item ->
-        selectedReviewFilter == null || item.category == selectedReviewFilter
+    val sensitiveAppsCount = remember(state.visibleApps) {
+        state.visibleApps.count { it.grantedSensitivePermissionCount > 0 }
+    }
+    val specialGrantsCount = remember(state.visibleApps) {
+        state.visibleApps.sumOf { it.verifiedSpecialAccessCount }
+    }
+    val needsReviewCount = remember(state.reviewItems) {
+        state.reviewItems.count { it.category == ReviewCategory.NEEDS_REVIEW }
+    }
+    val notCheckedCount = remember(state.reviewItems) {
+        state.reviewItems.count { it.category == ReviewCategory.NOT_CHECKED }
     }
 
+    val filteredReview = remember(state.reviewItems, selectedReviewFilter) {
+        state.reviewItems.filter { item ->
+            selectedReviewFilter == null || item.category == selectedReviewFilter
+        }
+    }
+
+    val reviewChecklistIndex = (if (state.isRefreshing) 1 else 0) +
+        (if (!state.preferences.hasSeenOnboarding) 1 else 0) +
+        2 + // Summary card + Device-wide controls header
+        state.deviceControls.size
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -168,17 +195,31 @@ fun OverviewScreen(
                     SummaryStatBox(
                         label = "Sensitive grants",
                         value = sensitiveAppsCount.toString(),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenAppsFilter(AppFilter.SENSITIVE) }
                     )
                     SummaryStatBox(
                         label = "Verified special",
                         value = specialGrantsCount.toString(),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        valueColor = LocalSemanticColors.current.accent,
+                        onClick = { onOpenAppsFilter(AppFilter.SPECIAL_ACCESS) }
                     )
                     SummaryStatBox(
                         label = "Needs review",
                         value = needsReviewCount.toString(),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        valueColor = if (needsReviewCount > 0) {
+                            LocalSemanticColors.current.attention
+                        } else {
+                            LocalSemanticColors.current.verified
+                        },
+                        onClick = {
+                            selectedReviewFilter = ReviewCategory.NEEDS_REVIEW
+                            coroutineScope.launch {
+                                listState.animateScrollToItem(reviewChecklistIndex)
+                            }
+                        }
                     )
                 }
 
@@ -262,13 +303,17 @@ private fun SummaryStatBox(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.primary,
     onClick: (() -> Unit)? = null
 ) {
-    LensCard(modifier = modifier, onClick = onClick) {
+    LensCard(
+        modifier = modifier.heightIn(min = 82.dp),
+        onClick = onClick
+    ) {
         Text(
             text = value,
             style = TabularMetricStyle,
-            color = MaterialTheme.colorScheme.primary
+            color = valueColor
         )
         Spacer(Modifier.height(2.dp))
         Text(
@@ -313,7 +358,15 @@ private fun DeviceControlCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            StatusPill(label = control.statusLabel, tone = tone)
+            StatusPill(
+                label = control.statusLabel,
+                tone = tone,
+                icon = if (control.stateKind == ControlStateKind.UNAVAILABLE) {
+                    Icons.AutoMirrored.Outlined.HelpOutline
+                } else {
+                    null
+                }
+            )
             Icon(
                 imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                 contentDescription = if (expanded) "Collapse details" else "Expand details",
@@ -379,7 +432,12 @@ private fun ReviewFindingCard(
             Spacer(Modifier.width(8.dp))
             StatusPill(
                 label = if (item.category == ReviewCategory.NEEDS_REVIEW) "Worth reviewing" else item.category.label,
-                tone = tone
+                tone = tone,
+                icon = if (item.category == ReviewCategory.NOT_CHECKED) {
+                    Icons.AutoMirrored.Outlined.HelpOutline
+                } else {
+                    null
+                }
             )
         }
 

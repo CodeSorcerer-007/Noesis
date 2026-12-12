@@ -2,7 +2,6 @@ package com.noesis.privacylens.data.platform
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlarmManager
-import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.content.Context
@@ -15,11 +14,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
-import android.os.Process
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.core.net.toUri
 import com.noesis.privacylens.BuildConfig
+import com.noesis.privacylens.domain.logic.KnownPermissionDescriptor
 import com.noesis.privacylens.domain.logic.PermissionCatalog
 import com.noesis.privacylens.domain.model.AppPermissionInfo
 import com.noesis.privacylens.domain.model.CheckStatus
@@ -37,8 +36,12 @@ import javax.inject.Singleton
 
 @Singleton
 class AppInventoryDataSource @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
+    private data class CachedPermMeta(
+        val protectionType: PermissionProtectionType,
+        val descriptor: KnownPermissionDescriptor
+    )
     val hasBroadVisibility: Boolean
         get() = BuildConfig.BROAD_PACKAGE_VISIBILITY
 
@@ -59,6 +62,7 @@ class AppInventoryDataSource @Inject constructor(
         val activeAdminPkgs = readActiveDeviceAdminPackages()
         val defaultRolesByPkg = readDefaultRolesByPackage(pm)
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val permMetaCache = HashMap<String, CachedPermMeta>(256)
 
         packages.mapNotNull { pkgInfo ->
             val appInfo = pkgInfo.applicationInfo ?: return@mapNotNull null
@@ -66,7 +70,7 @@ class AppInventoryDataSource @Inject constructor(
             val appName = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(packageName)
             val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 
-            val permissionMap = parsePermissions(pm, pkgInfo)
+            val permissionMap = parsePermissions(pm, pkgInfo, permMetaCache)
             val specialAccesses = buildSpecialAccessStatuses(
                 packageName = packageName,
                 declaredPermNames = permissionMap.map { it.name }.toSet(),
@@ -125,7 +129,11 @@ class AppInventoryDataSource @Inject constructor(
         }
     }.getOrDefault(emptyList())
 
-    private fun parsePermissions(pm: PackageManager, pkgInfo: PackageInfo): List<AppPermissionInfo> {
+    private fun parsePermissions(
+        pm: PackageManager,
+        pkgInfo: PackageInfo,
+        permMetaCache: MutableMap<String, CachedPermMeta>
+    ): List<AppPermissionInfo> {
         val names = pkgInfo.requestedPermissions ?: return emptyList()
         val flags = pkgInfo.requestedPermissionsFlags
 
@@ -144,11 +152,18 @@ class AppInventoryDataSource @Inject constructor(
         val videoGranted = rawGrantedByName["android.permission.READ_MEDIA_VIDEO"] == true
 
         return names.mapIndexed { idx, permName ->
-            val permInfo = runCatching { pm.getPermissionInfo(permName, 0) }.getOrNull()
-            val protectionType = classifyProtectionType(permName, permInfo)
-            val fallbackLabel = runCatching { permInfo?.loadLabel(pm)?.toString() }.getOrNull()
-            val fallbackDesc = runCatching { permInfo?.loadDescription(pm)?.toString() }.getOrNull()
-            val descriptor = PermissionCatalog.describe(permName, fallbackLabel, fallbackDesc)
+            val meta = permMetaCache.getOrPut(permName) {
+                val permInfo = runCatching { pm.getPermissionInfo(permName, 0) }.getOrNull()
+                val protectionType = classifyProtectionType(permName, permInfo)
+                val fallbackLabel = runCatching { permInfo?.loadLabel(pm)?.toString() }.getOrNull()
+                val fallbackDesc = runCatching { permInfo?.loadDescription(pm)?.toString() }.getOrNull()
+                CachedPermMeta(
+                    protectionType = protectionType,
+                    descriptor = PermissionCatalog.describe(permName, fallbackLabel, fallbackDesc)
+                )
+            }
+            val protectionType = meta.protectionType
+            val descriptor = meta.descriptor
 
             val rawGranted = flags != null && idx < flags.size &&
                 (flags[idx] and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
@@ -204,11 +219,17 @@ class AppInventoryDataSource @Inject constructor(
             @Suppress("DEPRECATION")
             info.protectionLevel and PermissionInfo.PROTECTION_MASK_FLAGS
         }
+        val isSignatureOrPrivileged = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            base == PermissionInfo.PROTECTION_SIGNATURE ||
+                (flags and PermissionInfo.PROTECTION_FLAG_PRIVILEGED) != 0
+        } else {
+            @Suppress("DEPRECATION")
+            (base == PermissionInfo.PROTECTION_SIGNATURE || base == PermissionInfo.PROTECTION_SIGNATURE_OR_SYSTEM)
+        }
         return when {
             (flags and PermissionInfo.PROTECTION_FLAG_APPOP) != 0 -> PermissionProtectionType.SPECIAL_ACCESS
             base == PermissionInfo.PROTECTION_DANGEROUS -> PermissionProtectionType.RUNTIME_DANGEROUS
-            base == PermissionInfo.PROTECTION_SIGNATURE ||
-                base == PermissionInfo.PROTECTION_SIGNATURE_OR_SYSTEM -> PermissionProtectionType.SIGNATURE_OR_SYSTEM
+            isSignatureOrPrivileged -> PermissionProtectionType.SIGNATURE_OR_SYSTEM
             base == PermissionInfo.PROTECTION_NORMAL -> PermissionProtectionType.NORMAL
             else -> PermissionProtectionType.OTHER
         }
@@ -502,18 +523,7 @@ class AppInventoryDataSource @Inject constructor(
         return list
     }
 
-    private fun checkSelfUsageAccess(): Boolean {
-        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        return runCatching {
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            } else {
-                @Suppress("DEPRECATION")
-                appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-            }
-            mode == AppOpsManager.MODE_ALLOWED
-        }.getOrDefault(false)
-    }
+    private fun checkSelfUsageAccess(): Boolean = UsageAndNetworkDataSource.checkSelfUsageAccess(context)
 
     private fun readEnabledAccessibilityPackages(): Set<String> {
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return emptySet()

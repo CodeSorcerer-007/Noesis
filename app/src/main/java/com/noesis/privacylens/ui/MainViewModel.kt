@@ -33,6 +33,7 @@ import com.noesis.privacylens.domain.repository.UsageAndNetworkRepository
 import com.noesis.privacylens.worker.SnapshotWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -41,11 +42,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed interface UiEvent {
@@ -74,7 +75,7 @@ data class PrivacyLensUiState(
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val deviceInfoRepository: DeviceInfoRepository,
     private val appInventoryRepository: AppInventoryRepository,
     private val usageAndNetworkRepository: UsageAndNetworkRepository,
@@ -134,16 +135,18 @@ class MainViewModel @Inject constructor(
 
                     val window = _coreState.value.activityWindow
                     val activity = usageAndNetworkRepository.getActivityReport(window, baseApps)
-                    val enrichedApps = enrichAppsWithActivity(baseApps, activity)
-
                     val now = System.currentTimeMillis()
-                    val review = PrivacyReviewEngine.evaluate(
-                        apps = enrichedApps,
-                        controls = controls,
-                        usageAccessGranted = activity.usageAccessGranted,
-                        observedAtMillis = now
-                    )
-                    val matrix = PermissionMatrixBuilder.build(enrichedApps, prevGrants)
+                    val (enrichedApps, review, matrix) = withContext(Dispatchers.Default) {
+                        val enriched = enrichAppsWithActivity(baseApps, activity)
+                        val eval = PrivacyReviewEngine.evaluate(
+                            apps = enriched,
+                            controls = controls,
+                            usageAccessGranted = activity.usageAccessGranted,
+                            observedAtMillis = now
+                        )
+                        val builtMatrix = PermissionMatrixBuilder.build(enriched, prevGrants)
+                        Triple(enriched, eval, builtMatrix)
+                    }
 
                     localAuditRepository.setLastRefreshMillis(now)
 
@@ -184,7 +187,9 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val baseApps = _coreState.value.visibleApps
             val activity = usageAndNetworkRepository.getActivityReport(window, baseApps)
-            val enriched = enrichAppsWithActivity(baseApps, activity)
+            val enriched = withContext(Dispatchers.Default) {
+                enrichAppsWithActivity(baseApps, activity)
+            }
             _coreState.update {
                 it.copy(
                     usageAccessGranted = activity.usageAccessGranted,
@@ -215,8 +220,15 @@ class MainViewModel @Inject constructor(
             if (enabled) {
                 val apps = _coreState.value.visibleApps
                 if (apps.isNotEmpty()) {
-                    localAuditRepository.captureSnapshot(apps, _coreState.value.visibilityScopeLabel)
-                    _events.emit(UiEvent.ShowMessage("Local snapshots enabled. First Privacy Lens snapshot recorded."))
+                    runCatching {
+                        localAuditRepository.captureSnapshot(apps, _coreState.value.visibilityScopeLabel)
+                    }.onSuccess {
+                        _events.emit(UiEvent.ShowMessage("Local snapshots enabled. First Privacy Lens snapshot recorded."))
+                    }.onFailure { err ->
+                        localAuditRepository.setSnapshotsEnabled(false)
+                        SnapshotWorker.syncSchedule(context, false)
+                        _events.emit(UiEvent.ShowMessage("Keystore encryption failed; snapshot not stored (${err.message ?: "error"})."))
+                    }
                 }
             }
         }
@@ -233,12 +245,20 @@ class MainViewModel @Inject constructor(
                 return@launch
             }
             val apps = _coreState.value.visibleApps
-            localAuditRepository.captureSnapshot(apps, _coreState.value.visibilityScopeLabel)
-            val prevGrants = localAuditRepository.getPreviousSnapshotPermissionGrants()
-            _coreState.update {
-                it.copy(permissionMatrix = PermissionMatrixBuilder.build(apps, prevGrants))
+            runCatching {
+                localAuditRepository.captureSnapshot(apps, _coreState.value.visibilityScopeLabel)
+                val prevGrants = localAuditRepository.getPreviousSnapshotPermissionGrants()
+                withContext(Dispatchers.Default) {
+                    PermissionMatrixBuilder.build(apps, prevGrants)
+                }
+            }.onSuccess { builtMatrix ->
+                _coreState.update {
+                    it.copy(permissionMatrix = builtMatrix)
+                }
+                _events.emit(UiEvent.ShowMessage("Recorded local Privacy Lens snapshot (${apps.size} visible apps)."))
+            }.onFailure { err ->
+                _events.emit(UiEvent.ShowMessage("Snapshot failed: Keystore encryption unavailable (${err.message ?: "error"})."))
             }
-            _events.emit(UiEvent.ShowMessage("Recorded local Privacy Lens snapshot (${apps.size} visible apps)."))
         }
     }
 
@@ -262,9 +282,14 @@ class MainViewModel @Inject constructor(
 
     fun saveAuditNote(packageName: String, note: String) {
         viewModelScope.launch {
-            localAuditRepository.saveAuditNote(packageName, note)
-            val msg = if (note.isBlank()) "Cleared encrypted local note." else "Saved encrypted local note."
-            _events.emit(UiEvent.ShowMessage(msg))
+            runCatching {
+                localAuditRepository.saveAuditNote(packageName, note)
+            }.onSuccess {
+                val msg = if (note.isBlank()) "Cleared encrypted local note." else "Saved encrypted local note."
+                _events.emit(UiEvent.ShowMessage(msg))
+            }.onFailure {
+                _events.emit(UiEvent.ShowMessage("Unable to encrypt note via Android Keystore; note was not saved."))
+            }
         }
     }
 
@@ -336,10 +361,10 @@ class MainViewModel @Inject constructor(
             app.copy(
                 lastTimeUsedMillis = u?.lastTimeUsedMs,
                 totalForegroundTimeMillis = u?.totalForegroundMs,
-                wifiRxBytes = n?.wifiRxBytes,
-                wifiTxBytes = n?.wifiTxBytes,
-                mobileRxBytes = n?.mobileRxBytes,
-                mobileTxBytes = n?.mobileTxBytes
+                wifiRxBytes = if (report.wifiStatsAvailable) (n?.wifiRxBytes ?: 0L) else null,
+                wifiTxBytes = if (report.wifiStatsAvailable) (n?.wifiTxBytes ?: 0L) else null,
+                mobileRxBytes = if (report.mobileStatsAvailable) (n?.mobileRxBytes ?: 0L) else null,
+                mobileTxBytes = if (report.mobileStatsAvailable) (n?.mobileTxBytes ?: 0L) else null
             )
         }
     }

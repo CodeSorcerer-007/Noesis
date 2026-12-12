@@ -132,7 +132,7 @@ object PrivacyReviewEngine {
 
         // 2. Device-wide control checks
         val devOptions = controls.firstOrNull { it.id == "dev_options" || it.id == "usb_debugging" }
-        if (devOptions != null && devOptions.stateKind == ControlStateKind.ON) {
+        if (devOptions != null && (devOptions.stateKind == ControlStateKind.ON || devOptions.stateKind == ControlStateKind.NEEDS_ACTION)) {
             items += PrivacyReviewItem(
                 ruleId = "DEVICE_DEV_ADB",
                 ruleVersion = RULE_VERSION,

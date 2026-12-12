@@ -1,6 +1,7 @@
 package com.noesis.privacylens.ui.components
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.core.graphics.createBitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -23,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -71,12 +71,8 @@ fun StatusPill(
         BadgeTone.VERIFIED -> Triple(sem.verified, sem.verifiedContainer, Icons.Outlined.CheckCircle)
         BadgeTone.ATTENTION -> Triple(sem.attention, sem.attentionContainer, Icons.Outlined.WarningAmber)
         BadgeTone.CRITICAL -> Triple(sem.critical, sem.criticalContainer, Icons.Outlined.ErrorOutline)
-        BadgeTone.NEUTRAL -> Triple(sem.neutral, sem.neutralContainer, Icons.AutoMirrored.Outlined.HelpOutline)
-        BadgeTone.ACCENT -> Triple(
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.primaryContainer,
-            Icons.Outlined.Info
-        )
+        BadgeTone.NEUTRAL -> Triple(sem.neutral, sem.neutralContainer, Icons.Outlined.Info)
+        BadgeTone.ACCENT -> Triple(sem.accent, sem.accentContainer, Icons.Outlined.Info)
     }
 
     Surface(
@@ -204,6 +200,26 @@ fun KeyValueRow(
     }
 }
 
+internal object AppIconCache {
+    private val cache = LruCache<String, ImageBitmap>(128)
+
+    fun get(packageName: String): ImageBitmap? = synchronized(cache) {
+        cache.get(packageName)
+    }
+
+    fun put(packageName: String, bitmap: ImageBitmap) {
+        synchronized(cache) {
+            cache.put(packageName, bitmap)
+        }
+    }
+
+    fun clear() {
+        synchronized(cache) {
+            cache.evictAll()
+        }
+    }
+}
+
 @Composable
 fun AppPackageIcon(
     packageName: String,
@@ -212,11 +228,15 @@ fun AppPackageIcon(
     size: Dp = 40.dp
 ) {
     val context = LocalContext.current
-    val bitmapState = produceState<ImageBitmap?>(initialValue = null, packageName) {
+    val initialBitmap = androidx.compose.runtime.remember(packageName) { AppIconCache.get(packageName) }
+    val bitmapState = produceState<ImageBitmap?>(initialValue = initialBitmap, packageName) {
+        if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            runCatching {
+            AppIconCache.get(packageName) ?: runCatching {
                 val drawable = context.packageManager.getApplicationIcon(packageName)
-                drawableToBitmap(drawable, 96).asImageBitmap()
+                drawableToBitmap(drawable, 96).asImageBitmap().also {
+                    AppIconCache.put(packageName, it)
+                }
             }.getOrNull()
         }
     }
@@ -337,6 +357,7 @@ object Formatters {
             hours >= 24 -> "${hours / 24}d ${hours % 24}h"
             hours > 0 -> "${hours}h ${mins}m"
             mins > 0 -> "${mins}m"
+            millis < 1000L -> "< 1s"
             else -> "${millis / 1000L}s"
         }
     }

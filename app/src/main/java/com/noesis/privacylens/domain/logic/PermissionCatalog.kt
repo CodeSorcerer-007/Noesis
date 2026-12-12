@@ -279,6 +279,42 @@ object PermissionCatalog {
             plainExplanation = "Normal permission allowing background initialization after the phone restarts.",
             category = PermissionCategory.OTHER,
             isBackgroundCapable = true
+        ),
+        "android.permission.QUERY_ALL_PACKAGES" to KnownPermissionDescriptor(
+            humanName = "Query all installed packages",
+            plainExplanation = "Normal permission on Android 11+ allowing the app to list all installed packages instead of only declared <queries> targets.",
+            category = PermissionCategory.OTHER,
+            versionCaveat = "Introduced in Android 11 (API 30); restricted by Google Play to permitted utility, launcher, security, and privacy audit apps."
+        ),
+        "android.permission.FOREGROUND_SERVICE" to KnownPermissionDescriptor(
+            humanName = "Run foreground service",
+            plainExplanation = "Normal permission allowing ongoing user-visible background work with a notification.",
+            category = PermissionCategory.OTHER,
+            isBackgroundCapable = true
+        ),
+        "android.permission.WAKE_LOCK" to KnownPermissionDescriptor(
+            humanName = "Prevent phone from sleeping",
+            plainExplanation = "Normal permission allowing the app to keep the CPU or screen awake while completing work.",
+            category = PermissionCategory.OTHER,
+            isBackgroundCapable = true
+        ),
+        "android.permission.USE_BIOMETRIC" to KnownPermissionDescriptor(
+            humanName = "Use biometric hardware",
+            plainExplanation = "Normal permission allowing the app to prompt Android's biometric authentication dialog.",
+            category = PermissionCategory.OTHER
+        ),
+        "android.permission.READ_BASIC_PHONE_STATE" to KnownPermissionDescriptor(
+            humanName = "Read basic cellular status",
+            plainExplanation = "Allows reading basic cellular network generation/status on Android 13+ without reading the phone number.",
+            category = PermissionCategory.PHONE,
+            versionCaveat = "Introduced in Android 13 (API 33)."
+        ),
+        "android.permission.USE_EXACT_ALARM" to KnownPermissionDescriptor(
+            humanName = "Use exact alarms",
+            plainExplanation = "Allows alarms or calendar/clock apps to trigger at exact times without manual Settings toggle.",
+            category = PermissionCategory.OTHER,
+            isBackgroundCapable = true,
+            versionCaveat = "Introduced in Android 13 (API 33)."
         )
     )
 

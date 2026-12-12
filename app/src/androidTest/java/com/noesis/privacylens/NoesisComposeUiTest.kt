@@ -1,6 +1,20 @@
 package com.noesis.privacylens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,6 +25,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import com.noesis.privacylens.ui.navigation.NoesisNavigationRail
+import com.noesis.privacylens.ui.navigation.TopDestination
+import com.noesis.privacylens.ui.screens.AppFilter
 import com.noesis.privacylens.domain.logic.PermissionMatrixBuilder
 import com.noesis.privacylens.domain.logic.PrivacyReviewEngine
 import com.noesis.privacylens.domain.model.AppPermissionInfo
@@ -200,6 +218,156 @@ class NoesisComposeUiTest {
         composeRule.onNodeWithText("Preview & Export Report").assertIsDisplayed()
         composeRule.onNodeWithText("Redact package IDs").assertIsDisplayed()
         composeRule.onNodeWithText("Redact device model & build ID").assertIsDisplayed()
+    }
+
+    @Test
+    fun overviewAllStatCardsAreInteractiveAndTriggerFilters() {
+        var openedAll = false
+        val filtersOpened = mutableListOf<AppFilter>()
+        val state = fixtureUiState()
+        composeRule.setContent {
+            NoesisTheme {
+                OverviewScreen(
+                    state = state,
+                    onRefresh = {},
+                    onDismissOnboarding = {},
+                    onOpenSettings = {},
+                    onOpenAppDetail = {},
+                    onOpenAppsTab = { openedAll = true },
+                    onOpenAppsFilter = { filtersOpened += it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Visible apps").performClick()
+        composeRule.onNodeWithText("Sensitive grants").performClick()
+        composeRule.onNodeWithText("Verified special").performClick()
+        assertEquals(true, openedAll)
+        assertEquals(listOf(AppFilter.SENSITIVE, AppFilter.SPECIAL_ACCESS), filtersOpened)
+    }
+
+    @Test
+    fun landscapeNavigationRailScrollsToDeviceAndSettingsOnShortViewport() {
+        var selected: TopDestination = TopDestination.OVERVIEW
+        composeRule.setContent {
+            NoesisTheme {
+                Box(modifier = Modifier.width(96.dp).height(220.dp)) {
+                    NoesisNavigationRail(
+                        currentTop = selected,
+                        onSelectDestination = { selected = it }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Settings").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(TopDestination.SETTINGS, selected)
+        composeRule.onNodeWithText("Device").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(TopDestination.DEVICE, selected)
+    }
+
+    @Test
+    fun appDetailAvoidsDoubleTopInsetWhenOuterPaddingConsumesWindowInsets() {
+        val state = fixtureUiState()
+        val app = state.visibleApps.first()
+        composeRule.setContent {
+            NoesisTheme {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 48.dp)
+                        .consumeWindowInsets(PaddingValues(top = 48.dp))
+                ) {
+                    AppDetailScreen(
+                        app = app,
+                        usageAccessGranted = false,
+                        noteFlow = flowOf(null),
+                        onBack = {},
+                        onOpenSettings = {},
+                        onSaveNote = { _, _ -> }
+                    )
+                }
+            }
+        }
+
+        val barTop = composeRule.onNodeWithTag("app_detail_top_bar").getUnclippedBoundsInRoot().top
+        // TopAppBar starts immediately at the consumed 48dp container edge rather than adding another status bar offset.
+        assertEquals(48f, barTop.value, 2f)
+    }
+
+    @Test
+    fun appDetailActivityShowsZeroBytesDistinctFromUnavailable() {
+        val app = fixtureUiState().visibleApps.first().copy(
+            lastTimeUsedMillis = 1_700_000_000_000L,
+            totalForegroundTimeMillis = 120_000L,
+            wifiRxBytes = 0L,
+            wifiTxBytes = 0L,
+            mobileRxBytes = null,
+            mobileTxBytes = null
+        )
+        composeRule.setContent {
+            NoesisTheme {
+                AppDetailScreen(
+                    app = app,
+                    usageAccessGranted = true,
+                    noteFlow = flowOf(null),
+                    onBack = {},
+                    onOpenSettings = {},
+                    onSaveNote = { _, _ -> }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Activity").performScrollTo().performClick()
+        composeRule.onAllNodesWithText("0 B").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Unavailable").onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    fun exportPreviewCheckboxesExposeMergedAccessibleCheckboxRoleAndDocStripsBackticks() {
+        val state = fixtureUiState()
+        composeRule.setContent {
+            NoesisTheme {
+                SettingsScreen(
+                    state = state,
+                    onRefresh = {},
+                    onSetTheme = {},
+                    onSetSnapshotsEnabled = {},
+                    onCaptureSnapshotNow = {},
+                    onSetRetention = {},
+                    onOpenSettings = {},
+                    onBuildExportPreview = {
+                        com.noesis.privacylens.domain.logic.ReportFormatter.buildReport(
+                            generatedAtMillis = state.lastRefreshedMillis ?: 0L,
+                            visibilityScopeLabel = state.visibilityScopeLabel,
+                            deviceProfile = state.deviceProfile,
+                            controls = state.deviceControls,
+                            reviewItems = state.reviewItems,
+                            apps = state.visibleApps,
+                            options = it
+                        )
+                    },
+                    onSaveExportUri = { _, _, _ -> },
+                    onShareExport = { _, _ -> },
+                    onDeleteAllData = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText("Export my report"))
+        composeRule.onNodeWithText("Export my report").performClick()
+        val checkboxNode = composeRule.onNodeWithText("Redact package IDs")
+        checkboxNode.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+        checkboxNode.assertIsOff()
+        checkboxNode.performClick()
+        checkboxNode.assertIsOn()
+        composeRule.onNodeWithText("Cancel").performClick()
+
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText("Android Capability Matrix"))
+        composeRule.onNodeWithText("Android Capability Matrix").performClick()
+        composeRule.onNodeWithText("UsageStatsManager", substring = true).assertIsDisplayed()
+        composeRule.onAllNodes(hasText("`", substring = true)).let { nodes ->
+            assertEquals(0, nodes.fetchSemanticsNodes().size)
+        }
     }
 
     private fun fixtureUiState(usageAccessGranted: Boolean = false): PrivacyLensUiState {

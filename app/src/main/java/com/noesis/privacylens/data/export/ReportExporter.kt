@@ -24,7 +24,7 @@ enum class ExportFormat(val extension: String, val mimeType: String, val label: 
 
 @Singleton
 class ReportExporter @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
     suspend fun exportToUri(
         uri: Uri,

@@ -12,6 +12,7 @@
 *.jks
 *.keystore
 *.apk
+!releases/*.apk
 *.aab
 brag-output*/
 !gradle/wrapper/gradle-wrapper.jar

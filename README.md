@@ -10,19 +10,28 @@ An offline-first **Android Privacy & Device Inspection Console** built in Kotlin
 
 - **Offline by Manifest:** `android.permission.INTERNET` is intentionally absent from `AndroidManifest.xml`, enforced by the Android sandbox and verified by instrumentation tests.
 - **Zero Fabricated Telemetry:** Never simulates hidden `/sys/.../cpufreq` frequencies, never fakes OS-private toggle states (`SensorPrivacyManager` hardware mute state or Hotspot/tethering), and clearly labels permission grants as static policy states (`Permission state ≠ live usage`).
-- **Encrypted Local State:** Optional snapshot history and per-app audit notes are encrypted at rest in Room using Android Keystore AES-256-GCM (`CryptoManager`) with configurable retention (`Off`, `7d`, `30d`, `90d`, `Until deleted`), `android:allowBackup="false"`, and one-tap wipe.
+- **Encrypted Local State:** Optional snapshot history and per-app audit notes are encrypted at rest in Room using Android Keystore AES-256-GCM (`CryptoManager`), failing closed (`IllegalStateException`) if Keystore encryption fails so unencrypted notes are never persisted silently. Backed by configurable retention (`Off`, `7d`, `30d`, `90d`, `Until deleted`), `android:allowBackup="false"`, and one-tap wipe.
 - **Explicit Redacted Exports:** Preview before saving via Storage Access Framework (`ACTION_CREATE_DOCUMENT`) or sharing (`FileProvider`) in **JSON**, **Plain Text**, or **PDF** (`PdfDocument`) with independent toggles to redact package IDs, app names, and device identifiers.
 
 ## Features Overview
 
 | Surface | What It Inspects | Public Android Sources |
 |---|---|---|
-| **Overview** | Visible app summary, sensitive grants, verified special access, items needing review, device privacy controls, quick shortcuts | `PackageManager`, `SensorPrivacyManager`, `LocationManager`, `ConnectivityManager`, `Settings` |
-| **Apps & App Detail** | Searchable & filterable inventory, interactive Privacy Review Engine (`NEEDS_REVIEW`, `LOOKS_OKAY`, `NOT_CHECKED`) with Rule ID & Android Settings deep links | `PackageManager.getInstalledPackages`, `AccessibilityManager`, `DevicePolicyManager`, `PowerManager` |
-| **Permissions Explorer** | 14 permission categories grouping requesting apps by `Allowed`, `Denied`, and `Unknown` states with Android version caveats | `PermissionInfo`, `PackageInfo.requestedPermissionsFlags` |
-| **Activity & Network** | Optional Usage Access screen-time & launch events + per-UID Wi-Fi/mobile byte totals (never intercepts packets or inspects URLs) | `UsageStatsManager`, `NetworkStatsManager` |
+| **Overview** | Interactive stat shortcuts (`Visible apps`, `Sensitive grants`, `Verified special`, `Needs review`), device privacy controls, expandable review checklist with Rule ID & Settings shortcuts | `PackageManager`, `SensorPrivacyManager`, `LocationManager`, `ConnectivityManager`, `Settings` |
+| **Apps & App Detail** | Searchable & filterable inventory, LruCache app icons, single-inset detail tabs (`Identity`, `Permissions`, `Special Access`, `Activity`, `Review`) & encrypted notes | `PackageManager.getInstalledPackages`, `AccessibilityManager`, `DevicePolicyManager`, `PowerManager` |
+| **Permissions Explorer** | 14 permission categories grouping requesting apps lazily by `Allowed`, `Denied`, and `Unknown` states with `QUERY_ALL_PACKAGES`, API 33+ descriptors & version caveats | `PermissionInfo`, `PackageInfo.requestedPermissionsFlags` |
+| **Activity & Network** | Optional Usage Access screen-time & launch events (with duplicate-name package suffix disambiguation) + per-UID Wi-Fi/mobile byte totals (`0 B` vs. `Unavailable`) | `UsageStatsManager`, `NetworkStatsManager` |
 | **Device & Security** | Build/security patch, SoC/ABIs, RAM/storage, display metrics, battery health, sensor list, Developer/ADB flags, active VPN transport | `Build`, `ActivityManager`, `StatFs`, `SensorManager`, `WindowManager` |
-| **Settings & Exports** | Snapshot schedule & diffing, Keystore-encrypted retention, Light/Dark theme override, usage-access status, redacted JSON/TXT/PDF exports | `DataStore`, `Room`, `WorkManager`, `PdfDocument`, `FileProvider` |
+| **Settings & Exports** | Snapshot schedule & diffing, Keystore-encrypted retention, Light/Dark theme override, accessible redaction checkboxes, formatted doc sheets, JSON/TXT/PDF exports | `DataStore`, `Room`, `WorkManager`, `PdfDocument`, `FileProvider` |
+
+## Prebuilt Release APKs
+
+Signed, R8-minified, and resource-shrunk release builds for **v1.0.0** are included under `releases/`:
+
+| Artifact | Package ID | Size | SHA-256 |
+|---|---|---|---|
+| [noesis-privacy-lens-v1.0.0-full-release.apk](releases/noesis-privacy-lens-v1.0.0-full-release.apk) | `com.noesis.privacylens.full` | `1,868,030` bytes (~`1.78 MiB`) | Verified in [SHA256SUMS.txt](releases/SHA256SUMS.txt) |
+| [noesis-privacy-lens-v1.0.0-scoped-release.apk](releases/noesis-privacy-lens-v1.0.0-scoped-release.apk) | `com.noesis.privacylens` | `1,868,030` bytes (~`1.78 MiB`) | Verified in [SHA256SUMS.txt](releases/SHA256SUMS.txt) |
 
 ## Build Variants
 
@@ -45,16 +54,17 @@ Noesis defines two product flavors on the `visibility` dimension (`app/build.gra
 
 ```bash
 # Linux / macOS
-./gradlew :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullDebugAndroidTest :app:assembleScopedDebugAndroidTest :app:assembleFullRelease
+./gradlew :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullDebugAndroidTest :app:assembleScopedDebugAndroidTest :app:assembleFullRelease :app:assembleScopedRelease
 
 # Windows PowerShell
-.\gradlew.bat :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullDebugAndroidTest :app:assembleScopedDebugAndroidTest :app:assembleFullRelease
+.\gradlew.bat :app:testFullDebugUnitTest :app:testScopedDebugUnitTest :app:lintFullDebug :app:assembleFullDebug :app:assembleScopedDebug :app:assembleFullDebugAndroidTest :app:assembleScopedDebugAndroidTest :app:assembleFullRelease :app:assembleScopedRelease
 ```
 
-Outputs are generated under `app/build/outputs/apk/`:
+Outputs are generated under `app/build/outputs/apk/` (and prebuilt signed release APKs in `releases/`):
 - `app/build/outputs/apk/full/debug/app-full-debug.apk`
 - `app/build/outputs/apk/scoped/debug/app-scoped-debug.apk`
 - `app/build/outputs/apk/full/release/app-full-release-unsigned.apk`
+- `app/build/outputs/apk/scoped/release/app-scoped-release-unsigned.apk`
 - `app/build/outputs/apk/androidTest/full/debug/app-full-debug-androidTest.apk`
 - `app/build/outputs/apk/androidTest/scoped/debug/app-scoped-debug-androidTest.apk`
 
@@ -70,7 +80,7 @@ adb install -r app/build/outputs/apk/androidTest/scoped/debug/app-scoped-debug-a
 adb shell am instrument -w com.noesis.privacylens.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-> Verified on a physical **Google Pixel 3a XL (Android 12, API 32)**: `7/7` JVM unit tests per variant, `14/14` instrumentation & Compose UI tests passing on both `fullDebug` and `scopedDebug`, and `0` Lint issues. Note: local Android 36 emulator (`ArcheionPixel`) encountered a host QEMU2 WHPX CPU-thread hang on boot, so runtime verification ran on physical hardware.
+> Verified on a physical **Google Pixel 3a XL (Android 12, API 32)**: `12/12` JVM unit tests per variant, `19/19` instrumentation & Compose UI tests passing on both `fullDebug` and `scopedDebug`, `0` Lint issues, and `0` compiler warnings. Both R8-minified signed release APKs (`v1.0.0-full-release` and `v1.0.0-scoped-release`) were additionally verified on Pixel 3a XL (`368 ms` / `434 ms` cold starts, `14 ms` median frame time, `5.58%` jank, `~108.6 MiB` PSS, and `0` runtime crashes). Note: local Android 36 emulator (`ArcheionPixel`) encountered a host QEMU2 WHPX CPU-thread hang on boot, so runtime verification ran on physical hardware.
 
 ## Supported Android Versions
 
@@ -96,7 +106,7 @@ adb shell am instrument -w com.noesis.privacylens.test/androidx.test.runner.Andr
 
 ## Troubleshooting
 
-- **"Apps visible to Privacy Lens" shows fewer apps than expected:** You are running the `scoped` flavor, which only sees apps matched by `<queries>` (launchers, browsers, Accessibility/Notification services, dialers, SMS, camera). Build and install `full` (`app-full-debug.apk`) for full-device inspection.
+- **"Apps visible to Privacy Lens" shows fewer apps than expected:** You are running the `scoped` flavor, which only sees apps matched by `<queries>` (launchers, browsers, Accessibility/Notification services, dialers, SMS, camera). Install [noesis-privacy-lens-v1.0.0-full-release.apk](releases/noesis-privacy-lens-v1.0.0-full-release.apk) (or `app-full-debug.apk`) for full-device inspection.
 - **Activity & Network screens ask for Usage Access:** Android restricts `UsageStatsManager` and `NetworkStatsManager` behind user-granted **Usage Access**. Tap **Open Usage Access Settings** and toggle Noesis on; returning automatically refreshes the app.
 - **CPU core frequencies or Hotspot show "Not exposed by Android":** SELinux on Android 8+ commonly blocks `/sys/.../cpufreq`, and Android provides no public API to read Wi-Fi hotspot state for third-party apps. This is expected honest behavior—Noesis never fabricates missing telemetry.
 - **System Privacy Dashboard vs. Local Snapshots:** Third-party apps cannot read Android's full Privacy Dashboard timeline. Use the button in **Activity → Snapshots** to open Android's native Privacy Dashboard, or capture opt-in **Privacy Lens snapshots** to diff permission changes locally.

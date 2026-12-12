@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -93,6 +94,10 @@ private fun UsageActivityPane(
     onOpenAppDetail: (String) -> Unit
 ) {
     val report = state.activityReport
+    val stats = report?.usageStats.orEmpty()
+    val duplicateNames = remember(stats) {
+        stats.groupingBy { it.appName }.eachCount().filterValues { it > 1 }.keys
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -138,7 +143,6 @@ private fun UsageActivityPane(
             }
         }
 
-        val stats = report?.usageStats.orEmpty()
         if (!report?.usageError.isNullOrBlank()) {
             item {
                 EmptyNoticeCard(title = "Usage query issue", body = report.usageError.orEmpty())
@@ -152,7 +156,7 @@ private fun UsageActivityPane(
             }
         } else {
             item {
-                UsageBarChartCard(stats.take(6))
+                UsageBarChartCard(stats.take(6), duplicateNames)
             }
             item {
                 SectionHeader(
@@ -161,6 +165,7 @@ private fun UsageActivityPane(
                 )
             }
             items(stats.take(40), key = { it.packageName }) { item ->
+                val displayName = formatDisambiguatedAppLabel(item.appName, item.packageName, duplicateNames)
                 LensCard(onClick = { onOpenAppDetail(item.packageName) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -168,7 +173,7 @@ private fun UsageActivityPane(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(item.appName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 text = "Last foreground: ${Formatters.formatTimestamp(item.lastTimeUsedMs)}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -213,11 +218,17 @@ private fun UsageActivityPane(
 }
 
 @Composable
-private fun UsageBarChartCard(topStats: List<AppUsageStat>) {
+private fun UsageBarChartCard(
+    topStats: List<AppUsageStat>,
+    duplicateNames: Set<String>
+) {
     val maxMs = topStats.maxOfOrNull { it.totalForegroundMs }?.coerceAtLeast(1L) ?: 1L
     val barColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val summaryText = topStats.joinToString { "${it.appName} ${Formatters.formatDurationMs(it.totalForegroundMs)}" }
+    val summaryText = topStats.joinToString {
+        val label = formatDisambiguatedAppLabel(it.appName, it.packageName, duplicateNames)
+        "$label ${Formatters.formatDurationMs(it.totalForegroundMs)}"
+    }
 
     LensCard(
         modifier = Modifier.semantics(mergeDescendants = true) {
@@ -228,16 +239,17 @@ private fun UsageBarChartCard(topStats: List<AppUsageStat>) {
         Spacer(Modifier.height(10.dp))
         topStats.forEach { stat ->
             val ratio = (stat.totalForegroundMs.toFloat() / maxMs.toFloat()).coerceIn(0.03f, 1f)
+            val label = formatDisambiguatedAppLabel(stat.appName, stat.packageName, duplicateNames)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stat.appName,
+                    text = label,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(110.dp)
+                    modifier = Modifier.width(124.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Canvas(
@@ -274,6 +286,11 @@ private fun NetworkActivityPane(
     onOpenAppDetail: (String) -> Unit
 ) {
     val report = state.activityReport
+    val netStats = report?.networkStats.orEmpty()
+    val duplicateNetNames = remember(netStats) {
+        netStats.groupingBy { it.appName }.eachCount().filterValues { it > 1 }.keys
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -307,7 +324,6 @@ private fun NetworkActivityPane(
                 }
             }
 
-            val netStats = report?.networkStats.orEmpty()
             if (netStats.isEmpty()) {
                 item {
                     EmptyNoticeCard(
@@ -316,8 +332,9 @@ private fun NetworkActivityPane(
                     )
                 }
             } else {
-                item { NetworkBarChartCard(netStats.take(6)) }
+                item { NetworkBarChartCard(netStats.take(6), duplicateNetNames) }
                 items(netStats.take(50), key = { it.uid }) { stat ->
+                    val displayName = formatDisambiguatedAppLabel(stat.appName, stat.packageName, duplicateNetNames)
                     LensCard(
                         onClick = stat.packageName?.let { pkg -> { onOpenAppDetail(pkg) } }
                     ) {
@@ -327,7 +344,7 @@ private fun NetworkActivityPane(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(stat.appName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     text = "Wi-Fi: ↓ ${Formatters.formatBytes(stat.wifiRxBytes)} · ↑ ${Formatters.formatBytes(stat.wifiTxBytes)}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -361,11 +378,17 @@ private fun NetworkActivityPane(
 }
 
 @Composable
-private fun NetworkBarChartCard(topStats: List<AppNetworkStat>) {
+private fun NetworkBarChartCard(
+    topStats: List<AppNetworkStat>,
+    duplicateNames: Set<String>
+) {
     val maxBytes = topStats.maxOfOrNull { it.totalKnownBytes }?.coerceAtLeast(1L) ?: 1L
     val barColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val summary = topStats.joinToString { "${it.appName} ${Formatters.formatBytes(it.totalKnownBytes)}" }
+    val summary = topStats.joinToString {
+        val label = formatDisambiguatedAppLabel(it.appName, it.packageName, duplicateNames)
+        "$label ${Formatters.formatBytes(it.totalKnownBytes)}"
+    }
 
     LensCard(
         modifier = Modifier.semantics(mergeDescendants = true) {
@@ -376,16 +399,17 @@ private fun NetworkBarChartCard(topStats: List<AppNetworkStat>) {
         Spacer(Modifier.height(10.dp))
         topStats.forEach { stat ->
             val ratio = (stat.totalKnownBytes.toFloat() / maxBytes.toFloat()).coerceIn(0.03f, 1f)
+            val label = formatDisambiguatedAppLabel(stat.appName, stat.packageName, duplicateNames)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stat.appName,
+                    text = label,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(110.dp)
+                    modifier = Modifier.width(124.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Canvas(
@@ -482,7 +506,11 @@ private fun TimelineAndSnapshotsPane(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        StatusPill(label = "${snap.visibleAppsCount} apps", tone = BadgeTone.NEUTRAL)
+                        StatusPill(
+                            label = "${snap.visibleAppsCount} apps",
+                            tone = BadgeTone.NEUTRAL,
+                            showIcon = false
+                        )
                     }
                     Spacer(Modifier.height(6.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -533,4 +561,14 @@ private fun WindowSelectorCard(
             )
         }
     }
+}
+
+internal fun formatDisambiguatedAppLabel(
+    appName: String,
+    packageName: String?,
+    duplicateNames: Set<String>
+): String {
+    if (packageName.isNullOrBlank() || appName !in duplicateNames) return appName
+    val suffix = packageName.substringAfterLast('.').ifBlank { packageName }
+    return "$appName ($suffix)"
 }

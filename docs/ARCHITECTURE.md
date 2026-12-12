@@ -4,18 +4,18 @@ Noesis uses a unidirectional MVVM + Clean Architecture layout inside `:app` with
 
 ```
 ui/
- ├── navigation/      # Type-safe Navigation Compose + adaptive NavigationBar / NavigationRail
- ├── screens/         # Stateless screens: Overview, Apps, AppDetail, Permissions, Activity, Device, Settings
- ├── components/      # Shared Material 3 cards, icon+label status pills, formatters, PackageManager icon loader
- ├── theme/           # Graphite dark & warm-stone light palettes, tabular numeric styles
- └── MainViewModel.kt # Single-source StateFlow + lifecycle-aware refresh + one-shot UiEvents
+ ├── navigation/      # Type-safe Navigation Compose + adaptive NavigationBar / scrollable NavigationRail with consumed window insets
+ ├── screens/         # Stateless screens: Overview, Apps, AppDetail, Permissions, Activity, Device, Settings (incl. disambiguated chart labels & merged checkbox a11y)
+ ├── components/      # Shared Material 3 cards, icon+label semantic pills, formatters, LruCache-backed PackageManager icon loader
+ ├── theme/           # Graphite dark & warm-stone light palettes, distinct SemanticColors (verified/accent/attention/critical/neutral), tabular numeric styles
+ └── MainViewModel.kt # Single-source StateFlow, Dispatchers.Default domain processing, lifecycle-aware refresh & one-shot UiEvents
 domain/
  ├── model/           # Pure Kotlin immutable models, AvailabilityState, SettingsDestination, CheckStatus
- ├── logic/           # PermissionCatalog, PrivacyReviewEngine, PermissionMatrixBuilder, ReportFormatter
+ ├── logic/           # PermissionCatalog (incl. QUERY_ALL_PACKAGES & API 33+ permissions), PrivacyReviewEngine, PermissionMatrixBuilder, ReportFormatter
  └── repository/      # Pure Kotlin repository interfaces
 data/
- ├── platform/        # DeviceInfoDataSource, AppInventoryDataSource, UsageAndNetworkDataSource, SettingsNavigator
- ├── local/           # Room AuditDatabase, CryptoManager (Android Keystore AES-GCM), PreferencesStore (DataStore)
+ ├── platform/        # DeviceInfoDataSource, cached-metadata AppInventoryDataSource, UsageAndNetworkDataSource (0 B vs unavailable), SettingsNavigator
+ ├── local/           # Room AuditDatabase, fail-closed CryptoManager (Android Keystore AES-256-GCM), PreferencesStore (DataStore)
  ├── export/          # ReportExporter (JSON, Plain Text, PdfDocument, SAF + FileProvider)
  └── repository/      # Repository implementations + Package broadcast cache invalidation
 worker/

@@ -45,5 +45,7 @@ data class ActivityReport(
     val recentEvents: List<UsageEventEntry>,
     val networkStats: List<AppNetworkStat>,
     val networkAvailabilityNote: String,
-    val usageError: String? = null
+    val usageError: String? = null,
+    val wifiStatsAvailable: Boolean = false,
+    val mobileStatsAvailable: Boolean = false
 )

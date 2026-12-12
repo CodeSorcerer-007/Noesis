@@ -2,6 +2,7 @@ package com.noesis.privacylens.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -36,7 +39,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.noesis.privacylens.data.export.ExportFormat
 import com.noesis.privacylens.domain.logic.ExportRedactionOptions
@@ -153,7 +165,15 @@ fun SettingsScreen(
         item {
             LensCard {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .toggleable(
+                            value = state.preferences.snapshotsEnabled,
+                            onValueChange = onSetSnapshotsEnabled,
+                            role = Role.Switch
+                        )
+                        .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -165,9 +185,10 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
                     Switch(
                         checked = state.preferences.snapshotsEnabled,
-                        onCheckedChange = onSetSnapshotsEnabled
+                        onCheckedChange = null
                     )
                 }
 
@@ -220,14 +241,21 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 DocSheetType.entries.forEach { doc ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { openDocSheet = doc }
+                            .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(doc.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { openDocSheet = doc }) {
-                            Text("Read")
-                        }
+                        Text(
+                            text = "Read",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
                     }
                 }
             }
@@ -276,12 +304,16 @@ fun SettingsScreen(
     }
 
     openDocSheet?.let { doc ->
+        val codeBg = MaterialTheme.colorScheme.surfaceVariant
+        val formattedDoc = remember(doc, codeBg) {
+            formatDocInlineCode(docContent(doc), codeBg)
+        }
         AlertDialog(
             onDismissRequest = { openDocSheet = null },
             title = { Text(doc.title) },
             text = {
                 Text(
-                    text = docContent(doc),
+                    text = formattedDoc,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
@@ -376,22 +408,28 @@ private fun ExportPreviewDialog(
                 }
 
                 Text("Redaction options", style = MaterialTheme.typography.labelMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = redactPkg, onCheckedChange = { redactPkg = it })
-                    Text("Redact package IDs", style = MaterialTheme.typography.bodySmall)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = redactApp, onCheckedChange = { redactApp = it })
-                    Text("Redact app names", style = MaterialTheme.typography.bodySmall)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = redactDevice, onCheckedChange = { redactDevice = it })
-                    Text("Redact device model & build ID", style = MaterialTheme.typography.bodySmall)
-                }
+                RedactionCheckboxRow(
+                    label = "Redact package IDs",
+                    checked = redactPkg,
+                    onCheckedChange = { redactPkg = it }
+                )
+                RedactionCheckboxRow(
+                    label = "Redact app names",
+                    checked = redactApp,
+                    onCheckedChange = { redactApp = it }
+                )
+                RedactionCheckboxRow(
+                    label = "Redact device model & build ID",
+                    checked = redactDevice,
+                    onCheckedChange = { redactDevice = it }
+                )
 
                 Text("Preview of included content:", style = MaterialTheme.typography.labelMedium)
                 LensCard {
-                    Text(previewSnippet, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = previewSnippet,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    )
                 }
             }
         },
@@ -441,9 +479,64 @@ private fun docContent(type: DocSheetType): String = when (type) {
     """.trimIndent()
 
     DocSheetType.LIMITATIONS -> """
-        • Play-scoped vs. Full build variants: On Android 11+, package visibility restricts apps unless QUERY_ALL_PACKAGES is declared; the `scoped` flavor shows apps matched by <queries>, while `full` audits all installed packages.
+        • Play-scoped vs. Full build variants: On Android 11+, package visibility restricts apps unless `QUERY_ALL_PACKAGES` is declared; the `scoped` flavor shows apps matched by `<queries>`, while `full` audits all installed packages.
         • Granted permission ≠ active usage: A granted Camera or Location permission means Android permits access under policy—not that the app is recording right now.
         • Special access for other apps: Android restricts reading other apps' Overlay, Write Settings, Install Unknown Apps, and All Files toggles; Noesis marks those 'Not exposed' and routes you to Android Settings.
         • CPU frequencies & camera/mic toggle state: Modern Android hides per-core sysfs or sensor-mute state from third-party apps.
     """.trimIndent()
+}
+
+@Composable
+private fun RedactionCheckboxRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .toggleable(
+                value = checked,
+                onValueChange = onCheckedChange,
+                role = Role.Checkbox
+            )
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+internal fun formatDocInlineCode(raw: String, codeBackground: Color): AnnotatedString {
+    return buildAnnotatedString {
+        var idx = 0
+        while (idx < raw.length) {
+            val open = raw.indexOf('`', startIndex = idx)
+            if (open < 0) {
+                append(raw.substring(idx))
+                break
+            }
+            val close = raw.indexOf('`', startIndex = open + 1)
+            if (close < 0) {
+                append(raw.substring(idx))
+                break
+            }
+            if (open > idx) {
+                append(raw.substring(idx, open))
+            }
+            withStyle(
+                SpanStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    background = codeBackground
+                )
+            ) {
+                append(raw.substring(open + 1, close))
+            }
+            idx = close + 1
+        }
+    }
 }

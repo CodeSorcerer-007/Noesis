@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,12 +74,21 @@ enum class AppSort(val label: String) {
 @Composable
 fun AppsScreen(
     state: PrivacyLensUiState,
-    onOpenAppDetail: (String) -> Unit
+    onOpenAppDetail: (String) -> Unit,
+    initialFilter: AppFilter? = null,
+    onConsumeInitialFilter: () -> Unit = {}
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
     var selectedSort by rememberSaveable { mutableStateOf(AppSort.NAME) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialFilter) {
+        if (initialFilter != null) {
+            selectedFilter = initialFilter
+            onConsumeInitialFilter()
+        }
+    }
 
     val filtered = remember(state.visibleApps, query, selectedFilter, selectedSort) {
         val q = query.trim().lowercase()
@@ -118,62 +128,25 @@ fun AppsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = state.visibilityScopeLabel,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = if (state.hasBroadVisibility) {
-                            "${filtered.size} of ${state.visibleApps.size} installed apps shown"
-                        } else {
-                            "${filtered.size} visible apps · Package visibility is scoped by Android <queries>"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Box {
-                    OutlinedButton(onClick = { sortMenuExpanded = true }) {
-                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(selectedSort.label)
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false }
-                    ) {
-                        AppSort.entries.forEach { sort ->
-                            DropdownMenuItem(
-                                text = { Text(sort.label) },
-                                onClick = {
-                                    selectedSort = sort
-                                    sortMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
                 singleLine = true,
-                placeholder = { Text("Search app name or package ID") },
+                placeholder = {
+                    Text(
+                        text = "Search app name or package ID",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -184,38 +157,80 @@ fun AppsScreen(
                 }
             )
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(AppFilter.entries) { filter ->
-                    val needsUsage = filter == AppFilter.RECENTLY_USED || filter == AppFilter.HIGHEST_DATA
-                    val label = if (needsUsage && !state.usageAccessGranted) {
-                        "${filter.label} (Needs Usage Access)"
-                    } else {
-                        filter.label
+            Box {
+                OutlinedButton(onClick = { sortMenuExpanded = true }) {
+                    Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text(selectedSort.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                DropdownMenu(
+                    expanded = sortMenuExpanded,
+                    onDismissRequest = { sortMenuExpanded = false }
+                ) {
+                    AppSort.entries.forEach { sort ->
+                        DropdownMenuItem(
+                            text = { Text(sort.label) },
+                            onClick = {
+                                selectedSort = sort
+                                sortMenuExpanded = false
+                            }
+                        )
                     }
-                    FilterChip(
-                        selected = selectedFilter == filter,
-                        onClick = { selectedFilter = filter },
-                        label = { Text(label) }
-                    )
                 }
             }
         }
 
-        if (filtered.isEmpty()) {
-            Box(modifier = Modifier.padding(16.dp)) {
-                val emptyBody = if ((selectedFilter == AppFilter.RECENTLY_USED || selectedFilter == AppFilter.HIGHEST_DATA) && !state.usageAccessGranted) {
-                    "Usage Access has not been granted in Android Settings, so recent usage and network totals are not available."
-                } else {
-                    "No visible apps match your current search or filter."
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item(key = "apps_controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = state.visibilityScopeLabel,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (state.hasBroadVisibility) {
+                                "${filtered.size} of ${state.visibleApps.size} installed apps shown"
+                            } else {
+                                "${filtered.size} visible apps · Package visibility is scoped by Android <queries>"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(AppFilter.entries) { filter ->
+                            val needsUsage = filter == AppFilter.RECENTLY_USED || filter == AppFilter.HIGHEST_DATA
+                            val label = if (needsUsage && !state.usageAccessGranted) {
+                                "${filter.label} (Needs Usage Access)"
+                            } else {
+                                filter.label
+                            }
+                            FilterChip(
+                                selected = selectedFilter == filter,
+                                onClick = { selectedFilter = filter },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
                 }
-                EmptyNoticeCard(title = "No matching apps", body = emptyBody)
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+
+            if (filtered.isEmpty()) {
+                item(key = "apps_empty") {
+                    val emptyBody = if ((selectedFilter == AppFilter.RECENTLY_USED || selectedFilter == AppFilter.HIGHEST_DATA) && !state.usageAccessGranted) {
+                        "Usage Access has not been granted in Android Settings, so recent usage and network totals are not available."
+                    } else {
+                        "No visible apps match your current search or filter."
+                    }
+                    EmptyNoticeCard(title = "No matching apps", body = emptyBody)
+                }
+            } else {
                 items(filtered, key = { it.packageName }) { app ->
                     AppSummaryRow(app = app, onClick = { onOpenAppDetail(app.packageName) })
                 }

@@ -18,7 +18,7 @@ Noesis is intentionally designed to work strictly within Android's public securi
    On many modern phones (including Pixel devices), Android blocks ordinary apps from reading `/sys/.../cpufreq`. When blocked, Noesis prints **Not exposed by Android** instead of showing fake frequencies.
 
 6. **Usage & Network statistics are historical totals, not live processes or website histories.**  
-   Granting optional **Usage Access** lets Android share foreground screen-time totals and Wi-Fi/mobile byte counters per app UID. Byte totals cannot show which domains, URLs, or message contents an app sent—and Noesis never intercepts HTTPS traffic.
+   Granting optional **Usage Access** lets Android share foreground screen-time totals and Wi-Fi/mobile byte counters per app UID. Byte totals cannot show which domains, URLs, or message contents an app sent—and Noesis never intercepts HTTPS traffic. When a transport query (`Wi-Fi` or `Mobile`) succeeds with zero traffic during the active window, Noesis displays `0 B`, reserving `Unavailable` strictly for restricted or failed queries.
 
 7. **Play-scoped vs. Full build variants.**  
    Because installed-app lists are sensitive, Android restricts visibility on API 30+:

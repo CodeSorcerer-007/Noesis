@@ -75,8 +75,10 @@ fun AppDetailScreen(
 ) {
     if (app == null) {
         Scaffold(
+            modifier = Modifier.testTag("app_detail_not_found_scaffold"),
             topBar = {
                 TopAppBar(
+                    modifier = Modifier.testTag("app_detail_top_bar"),
                     title = { Text("App not visible") },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
@@ -102,6 +104,7 @@ fun AppDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                modifier = Modifier.testTag("app_detail_top_bar"),
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AppPackageIcon(packageName = app.packageName, appName = app.appName, size = 32.dp)

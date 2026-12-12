@@ -191,38 +191,51 @@ private fun SensorsTab(profile: DeviceProfile) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LensCard {
-                Text("${profile.sensors.size} hardware/virtual sensors installed", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            singleLine = true,
+            placeholder = {
                 Text(
-                    text = "This lists sensors installed on the device via SensorManager. It does NOT indicate whether any app is currently reading a sensor.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Filter sensors by name, vendor, or type",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                placeholder = { Text("Filter sensors by name, vendor, or type") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Outlined.Clear, contentDescription = "Clear filter")
-                        }
+            },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Outlined.Clear, contentDescription = "Clear filter")
                     }
                 }
-            )
-        }
+            }
+        )
 
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(filtered.size, key = { idx -> "${filtered[idx].name}_${filtered[idx].typeName}_$idx" }) { idx ->
+            item(key = "sensors_header") {
+                LensCard {
+                    Text("${profile.sensors.size} hardware/virtual sensors installed", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "This lists sensors installed on the device via SensorManager. It does NOT indicate whether any app is currently reading a sensor.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (filtered.isEmpty()) {
+                item(key = "sensors_empty") {
+                    EmptyNoticeCard(title = "No matching sensors", body = "No device sensors match \"$query\".")
+                }
+            } else {
+                items(filtered.size, key = { idx -> "${filtered[idx].name}_${filtered[idx].typeName}_$idx" }) { idx ->
                 val s = filtered[idx]
                 LensCard {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -232,13 +245,15 @@ private fun SensorsTab(profile: DeviceProfile) {
                         }
                         StatusPill(
                             label = if (s.isWakeUp) "Wake-up" else "Non-wake",
-                            tone = BadgeTone.NEUTRAL
+                            tone = BadgeTone.NEUTRAL,
+                            showIcon = false
                         )
                     }
                     Spacer(Modifier.height(6.dp))
                     KeyValueRow("Version / Power", "v${s.version} · ${s.powerMa} mA")
                     KeyValueRow("Range / Resolution", "${s.maxRange} · res ${s.resolution}")
                 }
+            }
             }
         }
     }
